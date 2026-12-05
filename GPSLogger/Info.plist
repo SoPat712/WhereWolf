@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>WhereWolf</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>WhereWolf</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>me.joshpatra.WhereWolf</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>wherewolf</string>
+				<string>overland</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>INAlternativeAppNames</key>
+	<array>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Werewolf</string>
+		</dict>
+		<dict>
+			<key>INAlternativeAppName</key>
+			<string>Where Wolf</string>
+		</dict>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>x-apple-health</string>
+	</array>
+	<key>MKDirectionsApplicationSupportedModes</key>
+	<array/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>WhereWolf records your location to keep a history of your routes on this iPhone and send it to the server or iCloud Drive folder you choose. With Always, it keeps recording when the app isn’t open.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>WhereWolf records your location to keep a history of your routes on this iPhone and send it to the server or iCloud Drive folder you choose. With Always, it keeps recording when the app isn’t open.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>WhereWolf records your location to keep a history of your routes on this iPhone and send it to the server or iCloud Drive folder you choose.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>WhereWolf uses the camera only to scan a server setup QR code.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>WhereWolf uses motion activity to identify walking, cycling, driving and stops, support optional adaptive tracking, and count trip steps.</string>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).upload</string>
+	</array>
+	<key>WhereWolfBackgroundUploadIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER).upload</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).startTracking</string>
+	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>OpenSansCondensed-Bold.ttf</string>
+		<string>OpenSansCondensed-Light.ttf</string>
+		<string>OpenSans-Light.ttf</string>
+	</array>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<false/>
+		<key>UISceneConfigurations</key>
+		<dict>
+			<key>UIWindowSceneSessionRoleApplication</key>
+			<array>
+				<dict>
+					<key>UISceneConfigurationName</key>
+					<string>Default Configuration</string>
+					<key>UISceneDelegateClassName</key>
+					<string>SceneDelegate</string>
+				</dict>
+			</array>
+		</dict>
+	</dict>
+	<key>UIBackgroundModes</key>
+	<array>
+#if !WHEREWOLF_APP_STORE_YES
+		<string>audio</string>
+#endif
+		<string>location</string>
+		<string>processing</string>
+	</array>
+	<key>UILaunchStoryboardName</key>
+	<string>LaunchScreen</string>
+	<key>UIRequiredDeviceCapabilities</key>
+	<array>
+		<string>armv7</string>
+		<string>location-services</string>
+	</array>
+	<key>UIStatusBarTintParameters</key>
+	<dict>
+		<key>UINavigationBar</key>
+		<dict>
+			<key>Style</key>
+			<string>UIBarStyleDefault</string>
+			<key>Translucent</key>
+			<false/>
+		</dict>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+	</array>
+	<key>UIUserInterfaceStyle</key>
+	<string>Automatic</string>
+	<key>WhereWolfAppGroup</key>
+	<string>group.$(WHEREWOLF_BUNDLE_IDENTIFIER)</string>
+	<key>WhereWolfCloudContainer</key>
+	<string>iCloud.$(WHEREWOLF_BUNDLE_IDENTIFIER)</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>Import saved workout routes from Apple Health when you choose, and find previous WhereWolf workouts to avoid duplicate exports.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Save selected trips and their routes to Apple Health when you enable workout export.</string>
+	<key>NSUbiquitousContainers</key>
+	<dict>
+		<key>iCloud.$(WHEREWOLF_BUNDLE_IDENTIFIER)</key>
+		<dict>
+			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
+			<true/>
+			<key>NSUbiquitousContainerName</key>
+			<string>WhereWolf</string>
+			<key>NSUbiquitousContainerSupportedFolderLevels</key>
+			<string>Any</string>
+		</dict>
+	</dict>
+	<key>WhereWolfHealthKitEnabled</key>
+	<string>$(WHEREWOLF_HEALTHKIT_ENABLED)</string>
+	<key>WhereWolfICloudEnabled</key>
+	<string>$(WHEREWOLF_ICLOUD_ENABLED)</string>
+</dict>
+</plist>

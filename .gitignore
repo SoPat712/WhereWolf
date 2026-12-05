@@ -1,0 +1,26 @@
+Pods/
+*.xcworkspace/
+xcuserdata/
+.DS_Store
+/Screenshots/
+Prototypes/
+__pycache__/
+*.pyc
+.local-device/
+LocalDevice/
+DerivedData/
+build/
+*.xcresult/
+*.xcarchive/
+*.dSYM/
+*.ipa
+
+# Documentation: only the files listed here belong to the project
+/docs/*
+!/docs/_config.yml
+!/docs/index.md
+!/docs/privacy.md
+!/docs/screenshots/
+!/docs/tracking-improvements.md
+!/docs/upstream-integration.md
+!/docs/workout-import.md
