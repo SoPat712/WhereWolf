@@ -917,8 +917,10 @@ final class ServerHistoryFetchTests: XCTestCase {
         }
         configure(.init(range: needle...needle, needle: needle, resolution: .points))
         await fulfillment(of: [first], timeout: 2)
+        XCTAssertEqual(store.snapshot.loadingDays, [calendar.startOfDay(for: needle)], "A wanted day reads as loading before its first page")
         store.request(.init(range: dates[0]...dates[2], needle: center, resolution: .index, moving: true))
         await fulfillment(of: [stopped, indexed], timeout: 2)
+        XCTAssertTrue(store.snapshot.loadingDays.isEmpty, "A coarse view wants no points, so nothing reads as loading")
         let formatter = ISO8601DateFormatter()
         let starts = log.values.compactMap { row in row["start_at"].flatMap { formatter.date(from: $0) } }
         XCTAssertEqual(Array(starts.prefix(3)), [dates[1], dates[2], dates[0]])
