@@ -644,7 +644,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   real fixes for camera windows and playback. Window publications coalesce before utility projection and
   publish after interaction/playback, preserving needle time and seconds per bar; year/month labels outrank days.
   Missing windows keep time anchors and break route geometry; missing days show
-  Loading/Not downloaded, never phone No data. Day-scale playback drops to Every point.
+  Loading/Not downloaded, never phone No data. A day reads Loading from the moment a points-level demand wants it,
+  not from its first page, and Not downloaded again while a failed request waits out its retry. Day-scale playback drops to Every point.
   When playback or a scrub at point detail outruns the download, the model keeps the last fix shown by its time
   (`holdPose`, `awaitingHistory`): the marker stays there breathing, a Core Animation opacity pulse (dimmed under
   Reduce Motion), the camera keeps its center and the needle stays in the stretch still loading. Arriving points

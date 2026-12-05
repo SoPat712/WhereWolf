@@ -172,6 +172,7 @@ final class ServerHistoryStore: ServerHistorySource {
     @ObservationIgnored private var hydrated = Set<Date>()
     @ObservationIgnored private var viewed: [Date] = []
     @ObservationIgnored private var retryAfter: [Work: Date] = [:]
+    @ObservationIgnored private var publishedLoading = Set<Date>()
     @ObservationIgnored private var calendar = Calendar.current
     @ObservationIgnored private var tracks: [Date: [[MKMapPoint]]] = [:]
     @ObservationIgnored private var refreshedToday = false
@@ -211,10 +212,28 @@ final class ServerHistoryStore: ServerHistorySource {
     }
 
     var snapshot: ServerHistorySnapshot {
+        return .init(firstDay: firstServerDay, days: days, points: downloaded, loadingDays: loadingDays(),
+                     calendar: calendar, tracks: tracks, stopNames: names.snapshot, windows: progress)
+    }
+
+    // A day reads as loading from the moment its points are wanted, not from its first page: until then it
+    // said Not downloaded, which looked like a dead end. A day whose request failed waits out its retry as that.
+    private func loadingDays() -> Set<Date> {
         var loading = Set<Date>()
         if case .points(let day, _)? = active { loading.insert(day) }
-        return .init(firstDay: firstServerDay, days: days, points: downloaded, loadingDays: loading,
-                     calendar: calendar, tracks: tracks, stopNames: names.snapshot, windows: progress)
+        guard remoteEnabled, available, let first = firstServerDay else { return loading }
+        let now = clock()
+        for demand in demands.values where demand.resolution == .points {
+            let lower = max(first, demand.range.lowerBound), upper = min(now, demand.range.upperBound)
+            guard lower <= upper else { continue }
+            for day in ServerHistoryPlan.days(in: lower...upper, calendar: calendar) {
+                let summary = daySummary(on: day)
+                if summary?.state == .loaded || (summary?.hasSummary == true && summary?.pointCount == 0) { continue }
+                if retryAfter.contains(where: { $0.key.day == day && $0.value > now }) { continue }
+                loading.insert(day)
+            }
+        }
+        return loading
     }
 
     func daySummary(on date: Date) -> ServerHistoryDay? {
@@ -513,6 +532,8 @@ final class ServerHistoryStore: ServerHistorySource {
 
     private func schedule() {
         guard setup != nil, available else { return }
+        let loading = loadingDays()
+        if loading != publishedLoading { publishedLoading = loading; changed() }
         let ranked = rankedWork()
         if let active, worker != nil {
             // Retarget the producer without discarding already committed pages.
