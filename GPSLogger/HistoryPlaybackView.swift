@@ -4774,7 +4774,8 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         var parent: UIResponder? = next
         while let responder = parent, !(responder is MapControlPanelController) { parent = responder.next }
         (parent as? MapControlPanelController)?.anchorResizeToBottom(travel: shown ? CGFloat(travel) : -CGFloat(travel)) { _ in }
-        UIView.animate(withDuration: shown ? 0.24 : 0.12, delay: shown ? 0.08 : 0,
+        // The glass reaches the rows' places first; fading sooner drew them over the grabber.
+        UIView.animate(withDuration: shown ? 0.2 : 0.12, delay: shown ? 0.14 : 0,
                        options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]) { [self] in
             crumbScroll.alpha = shown ? 1 : 0
             shelf.alpha = shelfShown ? 1 : 0
