@@ -17,12 +17,17 @@ struct TrackerView: View {
                 Text(bridge.uploadPresentation.statusText)
                     .font(.caption)
                     .foregroundStyle(bridge.uploadPresentation.waitingToRetry || bridge.uploadsBlocked ? Color.orange : Color.secondary)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
                     .accessibilityIdentifier("wherewolf.tracker.sending-status")
             } else if let error = bridge.latestSendError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
                     .accessibilityLabel("Last send failed: \(error)")
             }
             HistoryRuler(history: history, onLive: onLive, trips: TripLog.trips.map { $0.start...$0.end })
