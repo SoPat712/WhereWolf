@@ -13,23 +13,6 @@ struct TrackerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if bridge.uploadPresentation.showsStatus {
-                Text(bridge.uploadPresentation.statusText)
-                    .font(.caption)
-                    .foregroundStyle(bridge.uploadPresentation.waitingToRetry || bridge.uploadsBlocked ? Color.orange : Color.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .accessibilityIdentifier("wherewolf.tracker.sending-status")
-            } else if let error = bridge.latestSendError {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .accessibilityLabel("Last send failed: \(error)")
-            }
             HistoryRuler(history: history, onLive: onLive, trips: TripLog.trips.map { $0.start...$0.end })
             if history.isBrowsing {
                 HistoryPlaybackView(history: history)
@@ -40,14 +23,21 @@ struct TrackerView: View {
                         trackingButton
                         DrawerDetailsButton(expanded: $showingDetails, subject: "location")
                         Button { bridge.retryPendingUpload() } label: {
-                            Text(bridge.uploadPresentation.buttonTitle)
-                                .font(.caption.weight(.semibold))
-                                .frame(minHeight: 32)
+                            HStack(spacing: 5) {
+                                if let uploadProblemSymbol {
+                                    Image(systemName: uploadProblemSymbol)
+                                        .foregroundStyle(.orange)
+                                        .accessibilityHidden(true)
+                                }
+                                Text(bridge.uploadPresentation.buttonTitle)
+                            }
+                            .font(.caption.weight(.semibold))
+                            .frame(minHeight: 32)
                         }
                         .glassButtonStyle()
                         .buttonBorderShape(.capsule)
                         .disabled(!bridge.uploadPresentation.canSend)
-                        .accessibilityValue("\(bridge.queueCount) points waiting")
+                        .accessibilityValue(uploadProblemSymbol == nil ? "\(bridge.queueCount) points waiting" : uploadSummary)
                     }
                     .controlSize(.small)
                     .frame(minHeight: 44)
@@ -191,8 +181,18 @@ struct TrackerView: View {
         return "\(bridge.lastLocationAge) ago · \(bridge.lastAccuracyText)"
     }
 
+    // The reason is in Details; a sentence above the ruler cost a row for what the symbol says.
+    private var uploadProblemSymbol: String? {
+        let upload = bridge.uploadPresentation
+        if upload.sending { return nil }
+        if upload.showsStatus, upload.waitingToRetry || bridge.uploadsBlocked || upload.failureReason != nil { return "icloud.slash" }
+        if bridge.waitingForWifi && bridge.queueCount > 0 { return "wifi.slash" }
+        return bridge.latestSendError == nil ? nil : "exclamationmark.triangle.fill"
+    }
+
     private var uploadSummary: String {
         if bridge.uploadPresentation.showsStatus { return bridge.uploadPresentation.statusText }
+        if let error = bridge.latestSendError { return "Last send failed: \(error)" }
         if bridge.waitingForWifi && bridge.queueCount > 0 { return "Waiting for Wi-Fi" }
         if bridge.pendingUploads { return "Pending" }
         return "Up to date"
