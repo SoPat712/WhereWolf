@@ -600,6 +600,25 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertNotNil([self queued:@"kept"]);
     XCTAssertNil([self queued:@"lost"]);
 }
+- (void)testFailedSecureConnectionRetriesWhileAnInvalidAddressWaitsForTheUser {
+    SEL defer = NSSelectorFromString(@"deferUploadForResponse:error:");
+    void (*send)(id, SEL, id, id) = (void (*)(id, SEL, id, id))[self.manager methodForSelector:defer];
+    [self.manager setValue:@YES forKey:@"uploadPending"];
+    for(NSNumber *code in @[@(NSURLErrorSecureConnectionFailed), @(NSURLErrorServerCertificateUntrusted)]) {
+        send(self.manager, defer, nil, [NSError errorWithDomain:NSURLErrorDomain code:code.integerValue userInfo:nil]);
+        XCTAssertFalse(self.manager.uploadsBlocked);
+        XCTAssertNotNil(self.manager.uploadRetryDate);
+        XCTAssertTrue([[self.manager valueForKey:@"waitingForNetwork"] boolValue]);
+    }
+    send(self.manager, defer, nil, [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorBadURL userInfo:nil]);
+    XCTAssertTrue(self.manager.uploadsBlocked);
+    XCTAssertNil(self.manager.uploadRetryDate);
+    [[self.manager valueForKey:@"uploadTimer"] invalidate];
+    [self.manager setValue:nil forKey:@"uploadTimer"];
+    [self.manager setValue:@NO forKey:@"uploadPending"];
+    [self.manager setValue:@NO forKey:@"uploadBlocked"];
+    [self.manager setValue:@0 forKey:@"uploadFailures"];
+}
 - (void)testDeletePendingUploadsClearsRetryStateAndPreservesOtherCollections {
     [self queue:@{@"original": @YES} key:@"pending"];
     [self.db accessCollection:@"UnrelatedData" withBlock:^(id<LOLDatabaseAccessor> accessor) {
