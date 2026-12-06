@@ -1076,7 +1076,9 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   blocked. It keeps the flush intent and resumes on the first Wi-Fi path. An unknown path
   waits. Send Now, intents, widgets, controls, the Live Activity and the watch always send,
   clearing retry timers/deadlines (including Retry-After) without resetting failures; a user's drain continues
-  through every batch. Queue and Tracker show Retry Now, the deadline/reason and drain progress.
+  through every batch. Queue shows Retry Now, the deadline/reason and drain progress. The Tracker's send button
+  reads Retry Now with an orange symbol (`icloud.slash`, or `wifi.slash` while waiting for Wi-Fi) and Details' Upload
+  row gives the reason: a sentence above the ruler took a row to say what the symbol does.
   Its monitor runs only while it is on.
   Optional iOS 18 `CLServiceSession` (Keep Always Access Active) retains already-Always authorization intent;
   invalidate it on Stop, option-off or lost authorization.
