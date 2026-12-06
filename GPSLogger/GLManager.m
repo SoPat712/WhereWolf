@@ -1693,11 +1693,14 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 
 - (void)deferUploadForResponse:(NSHTTPURLResponse *)response error:(NSError *)error {
     NSInteger status = response.statusCode;
-    BOOL certificate = [error.domain isEqualToString:NSURLErrorDomain] &&
-        (error.code == NSURLErrorServerCertificateUntrusted || error.code == NSURLErrorServerCertificateHasUnknownRoot ||
-         error.code == NSURLErrorServerCertificateHasBadDate || error.code == NSURLErrorClientCertificateRejected ||
-         error.code == NSURLErrorSecureConnectionFailed || error.code == NSURLErrorBadURL || error.code == NSURLErrorUnsupportedURL);
-    BOOL transient = !certificate && (status == 0 || status == 408 || status == 429 || status >= 500);
+    BOOL url = [error.domain isEqualToString:NSURLErrorDomain];
+    BOOL address = url && (error.code == NSURLErrorBadURL || error.code == NSURLErrorUnsupportedURL);
+    // A failed handshake is retried like any lost connection: captive Wi-Fi, a network change mid-handshake and a
+    // restarting proxy all fail it for a server that is fine a minute later. Nothing is sent before it succeeds.
+    BOOL secure = url && (error.code == NSURLErrorServerCertificateUntrusted || error.code == NSURLErrorServerCertificateHasUnknownRoot ||
+        error.code == NSURLErrorServerCertificateHasBadDate || error.code == NSURLErrorServerCertificateNotYetValid ||
+        error.code == NSURLErrorClientCertificateRejected || error.code == NSURLErrorSecureConnectionFailed);
+    BOOL transient = !address && (status == 0 || status == 408 || status == 429 || status >= 500);
     self.waitingForNetwork = transient && status == 0 && [error.domain isEqual:NSURLErrorDomain];
     self.uploadBlocked = !transient;
     // A blocked upload ends the user's drain, so later automatic sends wait for Wi-Fi again.
@@ -1705,7 +1708,8 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     self.uploadFailures = MIN(self.uploadFailures + 1, 32);
     self.drainRequests = 0;
     // Keep persisted status free of server bodies, endpoint URLs and credentials.
-    if(certificate) self.uploadFailureReason = @"The server address or secure connection could not be verified.";
+    if(address) self.uploadFailureReason = @"The server address is not valid. Check the destination settings.";
+    else if(secure) self.uploadFailureReason = @"A secure connection to the server could not be made.";
     else if(status == 401 || status == 403) self.uploadFailureReason = @"The server refused access. Check the access token and server settings.";
     else if(status == 429) self.uploadFailureReason = @"The server is limiting uploads. It asked WhereWolf to wait.";
     else if(status == 503) self.uploadFailureReason = @"The server is temporarily unavailable.";
