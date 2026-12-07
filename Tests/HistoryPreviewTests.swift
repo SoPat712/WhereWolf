@@ -188,6 +188,23 @@ final class HistoryPreviewTests: XCTestCase {
         }
     }
 
+    // How long the download and its projection take depends on the machine's load, so this gives up only once
+    // nothing has moved for five seconds, not after a fixed time: a full suite on a busy Mac took a minute.
+    private func waitWhileLoading(_ server: HistoryPreviewServerStore, _ model: HistoryPlaybackModel,
+                                  until done: () -> Bool) async throws {
+        func progress() -> [Int] {
+            [server.snapshot.points.values.reduce(0) { $0 + $1.count }, model.serverPublicationRevision,
+             Int(model.rulerTime?.timeIntervalSince1970 ?? 0)]
+        }
+        var last = progress(), idle = 0
+        while !done(), idle < 100 {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            let now = progress()
+            idle = now == last ? idle + 1 : 0
+            last = now
+        }
+    }
+
     func testSlowServerDeliversTheNeedlesDayWindowByWindowAndPlaybackWaitsThenResumes() async throws {
         let session = HistoryPreviewSession(configuration: .init(source: .dawarich, opening: .loading, latency: 0.05),
                                             now: now, calendar: calendar)
@@ -196,12 +213,10 @@ final class HistoryPreviewTests: XCTestCase {
         let day = calendar.date(byAdding: .day, value: -20, to: calendar.startOfDay(for: now))!
         XCTAssertNil(server.snapshot.points[day])
         XCTAssertNil(model.selectedPoint)
-        for _ in 0..<100 where model.selectedPoint == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await waitWhileLoading(server, model) { model.selectedPoint != nil }
         XCTAssertNotNil(model.selectedPoint, "The needle's own hour arrives first and places the marker")
         XCTAssertEqual(model.cameraCenter, model.renderPose?.coordinate)
-        for _ in 0..<200 where server.snapshot.days.first(where: { $0.day == day })?.state != .loaded {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
+        try await waitWhileLoading(server, model) { server.snapshot.days.first(where: { $0.day == day })?.state == .loaded }
         XCTAssertEqual(server.snapshot.days.first { $0.day == day }?.state, .loaded)
         XCTAssertFalse(model.awaitingHistory)
     }
@@ -211,14 +226,15 @@ final class HistoryPreviewTests: XCTestCase {
                                             now: now, calendar: calendar)
         await session.prepare()
         let model = session.history
-        for _ in 0..<100 where model.selectedPoint == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        let server = try XCTUnwrap(session.server)
+        try await waitWhileLoading(server, model) { model.selectedPoint != nil }
         let start = try XCTUnwrap(model.selectedPoint?.timestamp)
         model.setRulerStep(1)
         model.playbackRate = 50
         model.togglePlayback()
         // The first window ends half an hour on; the rest arrive during playback and are held until it pauses.
         let beyond = start.addingTimeInterval(2 * 3_600)
-        for _ in 0..<400 where (model.rulerTime ?? start) < beyond { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await waitWhileLoading(server, model) { (model.rulerTime ?? start) >= beyond }
         XCTAssertGreaterThanOrEqual(model.rulerTime ?? start, beyond, "Playback continues into history that arrived while it played")
         model.pause()
     }
