@@ -385,10 +385,18 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   through intermediate dates. Repeated arrows advance from the requested destination and retarget from the
   displayed window; a drag takes back the ruler's displayed position. Reduce Motion lands immediately.
   At Live the Tracker shows the plain ruler alone: the crumbs and shelf are folded away (`rulerChromeShown`), and the
-  row beneath shows only the blue dot and Live. Once the ruler has left Live and its gesture or flight has ended,
-  both rows fade in at their places above the ruler while the drawer grows up behind them on its bottom edge
-  (`foldChrome`), and the time, scale and Live chips fade in; returning to Live folds them away. Dragging teaches
-  the rest, so no hint text is shown.
+  row beneath shows only the blue dot and Live. The moment the needle leaves Live, under the finger and through
+  its momentum, both rows appear at their places above the ruler while the drawer grows up behind them on its
+  bottom edge (`foldChrome`), the time, scale and Live chips fade in and the tracking buttons give way to the
+  playback ones: waiting for the scroll to coast to rest showed them late. The drawer lets that one resize run
+  while the ruler is in use because it holds the ruler still (`anchorsResizeToBottom`); when it cannot (Reduce
+  Motion, scrolling content) the rows wait for the gesture to end. The ruler keeps its scroll offset through the
+  change of layout, so momentum carries on. A drag held against the Live edge has not left Live. Returning folds
+  them away: with the flight when Live is tapped, or once the ruler rests at Live after a drag. The chips and the
+  buttons fade in transactions of their own (`historyChips`, `historyControls`), since an animation in the update
+  that changes the ruler's height would slide them across a layout the drawer places at once; with Details open
+  the buttons wait for the finger, as their pages differ in height. Dragging teaches the rest, so no hint text is
+  shown.
   While browsing, the shelf hides only when the history is under three hours, so the drawer keeps one height:
   folding it once the ruler showed all history moved every control beneath it by 52 points, away from the
   finger that had just tapped All. It folds or unfolds only after gestures, settles, flights and momentum end: the container asks through `onShelf`, `rulerShelfShown` changes the
@@ -396,7 +404,7 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   The layout changes at once; the picture follows the drawer. For that one resize the drawer rides its content
   on its bottom edge (`anchorResizeToBottom`: the host is offset by the height still to travel, per frame in
   UIKit), so the ruler and every row below it hold still on screen. The crumbs give the reported offset back
-  and stay with the drawer's top, the panel's top edge eases back in SwiftUI over 0.22 seconds, the only
+  and stay with the drawer's top, the panel's top edge follows on a 0.2-second curve fitted to the drawer's spring, the only
   glass that redraws, and the shelf fades in or out of the gap. Reduce Motion, a closed drawer and scrolling
   content place everything at once.
   Its glass panel is not interactive:

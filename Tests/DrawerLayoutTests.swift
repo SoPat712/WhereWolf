@@ -334,18 +334,51 @@ final class DrawerLayoutTests: XCTestCase {
             XCTAssertEqual(panel.bottomAnchorOffset, 0)
             panel.releaseBottomAnchor()
             XCTAssertEqual(offsets, [-52, 0], "A second release is a no-op")
-            // A new request ends the previous one before it starts.
+            // A new request ends the previous one and starts from the travel it had left: rows that went and
+            // came back before the drawer moved leave the content where it was.
             var first: [CGFloat] = [], second: [CGFloat] = []
             XCTAssertTrue(panel.anchorResizeToBottom(travel: -52) { first.append($0) })
             XCTAssertTrue(panel.anchorResizeToBottom(travel: 52) { second.append($0) })
             XCTAssertEqual(first, [52, 0])
-            XCTAssertEqual(second, [-52])
+            XCTAssertEqual(second, [0])
             panel.releaseBottomAnchor()
             let grabber = try XCTUnwrap(self.findView(in: panel.view, label: "Controls panel"))
             grabber.accessibilityDecrement()
             try await self.waitForLayout(panel)
             XCTAssertFalse(panel.anchorResizeToBottom(travel: 52) { _ in }, "A closed drawer shows no content to hold")
             XCTAssertEqual(panel.bottomAnchorOffset, 0)
+        }
+    }
+
+    func testAResizeAnchoredToTheBottomRunsWhileItsContentIsInUse() async throws {
+        try await withDrawer { panel, state in
+            guard !UIAccessibility.isReduceMotionEnabled else {
+                XCTAssertFalse(panel.anchorsResizeToBottom)
+                return
+            }
+            let top = panel.currentGeometry().top
+            panel.setContentInteracting(true)
+            // The content is measured before it asks for the anchor, as the ruler's rows are.
+            state.expanded = true
+            try await self.waitForFrames("SwiftUI rendered the taller controls") { state.marker.accessibilityValue == "true" }
+            XCTAssertEqual(panel.currentGeometry().top, top, accuracy: 0.5, "Without an anchor the drawer waits for the finger")
+            XCTAssertTrue(panel.anchorsResizeToBottom)
+            XCTAssertTrue(panel.anchorResizeToBottom(travel: 172) { _ in })
+            XCTAssertEqual(panel.bottomAnchorOffset, -172)
+            try await self.waitForFrames("The drawer grew under the finger") {
+                panel.isLayoutSettled && panel.currentGeometry().top < top - 100
+            }
+            XCTAssertEqual(panel.bottomAnchorOffset, 0, "The content is back at the drawer's top once it arrives")
+            // A resize already on its way is not frozen by a touch that starts during it.
+            panel.setContentInteracting(false)
+            state.expanded = false
+            try await self.waitForFrames("SwiftUI rendered the shorter controls") { state.marker.accessibilityValue == "false" }
+            XCTAssertTrue(panel.anchorResizeToBottom(travel: -172) { _ in })
+            panel.setContentInteracting(true)
+            try await self.waitForFrames("The drawer shrank through the new touch") {
+                panel.isLayoutSettled && abs(panel.currentGeometry().top - top) < 0.5
+            }
+            panel.setContentInteracting(false)
         }
     }
 

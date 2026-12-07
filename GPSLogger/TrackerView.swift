@@ -8,13 +8,17 @@ struct TrackerView: View {
     var shown = true
     @State private var confirmingStop = false
     @State private var showingDetails = false
+    // Follows `history.isBrowsing` in its own transaction, so the swap's animation cannot reach the ruler, whose
+    // height changes in the same update and is placed by the drawer at once.
+    @State private var historyControls = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var bridge = GLManagerBridge.shared
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(spacing: 8) {
             HistoryRuler(history: history, onLive: onLive, trips: TripLog.trips.map { $0.start...$0.end })
-            if history.isBrowsing {
+            if historyControls {
                 HistoryPlaybackView(history: history)
                     .transition(.opacity.combined(with: .offset(y: 8)))
             } else {
@@ -48,12 +52,24 @@ struct TrackerView: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .animation(history.isRulerInteracting ? nil : .easeInOut(duration: 0.3), value: history.isBrowsing)
+        .onChange(of: history.isBrowsing, initial: true) { _, _ in swapControls() }
+        .onChange(of: history.isRulerInteracting) { _, _ in swapControls() }
         .confirmStopTracking($confirmingStop) { bridge.trackingOn = false }
         .onChange(of: shown, initial: true) { _, shown in
             guard shown else { return }
             bridge.refresh()
             history.reload()
+        }
+    }
+
+    private func swapControls() {
+        let browsing = history.isBrowsing
+        guard browsing != historyControls else { return }
+        // Both rows are one height, so they trade places under a moving ruler. Open details make this page
+        // taller than the other, and a drawer resizing for that would move the ruler: it waits for the finger.
+        if history.isRulerInteracting, showingDetails { return }
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: history.isRulerInteracting ? 0.2 : 0.3)) {
+            historyControls = browsing
         }
     }
 

@@ -1264,6 +1264,8 @@ final class HistoryPlaybackModel {
     }
 
     func scrub(rulerPosition position: Double, liveEdge: Date) {
+        // A drag held against the Live edge has not left Live.
+        if position <= 0, !isBrowsing { return }
         if let ruler = serverRuler {
             stopPlayback(); isBrowsing = true
             let bounded = min(Double(ruler.count), max(0, position))
@@ -2042,6 +2044,9 @@ struct HistoryRuler: View {
     @State private var showingGoTo = false
     @State private var openedInitialGoTo = false
     @State private var panelTop: CGFloat = 0
+    // Follows `isBrowsing` a transaction later: the rows above the ruler change its height in the same update,
+    // and an animation there would slide this row across the layout the drawer is holding still.
+    @State private var historyChips = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
 
@@ -2135,7 +2140,7 @@ struct HistoryRuler: View {
             }
             Spacer(minLength: 0)
             // Live shows the plain ruler; the scale and the way back arrive with history.
-            if history.isBrowsing {
+            if historyChips {
                 scaleMenu(compact: compactScale).transition(.opacity)
                 Button(action: onLive) {
                     HStack(spacing: 4) {
@@ -2148,7 +2153,6 @@ struct HistoryRuler: View {
                 .transition(.opacity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: history.isBrowsing)
     }
 
     var body: some View {
@@ -2220,13 +2224,17 @@ struct HistoryRuler: View {
             var jump = Transaction()
             jump.disablesAnimations = true
             withTransaction(jump) { panelTop = new - old }
-            // The drawer's spring starts on the next turn of the run loop too, and covers its distance in about
-            // this long. A curve with an end keeps the glass from redrawing through a spring's tail.
+            // The drawer's spring starts on the next turn of the run loop too. This curve stays within two
+            // points of it all the way, so the glass keeps its gap under the drawer's top; a curve with an end
+            // keeps the glass from redrawing through a spring's tail.
             DispatchQueue.main.async {
-                withAnimation(.easeOut(duration: 0.22)) { panelTop = 0 }
+                withAnimation(.timingCurve(0.2, 0, 0.4, 1, duration: 0.2)) { panelTop = 0 }
             }
         }
         .padding(.horizontal, 16)
+        .onChange(of: history.isBrowsing, initial: true) { _, browsing in
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { historyChips = browsing }
+        }
         .onAppear {
             liveEdge = Date()
             if opensGoTo, !openedInitialGoTo {
@@ -4474,9 +4482,13 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
             updateGeometry(at: Double(ticks.tickCount) - shownIndex)
             startLiveScroll()
         }
-        updateGeometry()
-        if !moving {
-            updateGeometry(at: configuration.position)
+        // SwiftUI sets the new height after this update. Laying the rows out in the old one would give a moving
+        // scroll view no height for a moment, so that layout waits for the bounds.
+        let heightPending = configuration.showsCrumbs && bounds.height > 0 && abs(bounds.height
+            - HistoryRulerContainer.height(shelf: configuration.shelfShown, chrome: configuration.chromeShown)) > 0.5
+        if !heightPending || !moving {
+            updateGeometry()
+            if !moving { updateGeometry(at: configuration.position) }
         }
         redraw()
         if !moving { evaluateShelf() }
@@ -4513,6 +4525,11 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
 
     private func startLiveScroll(to target: Double = 0) {
         liveScroll = LiveScroll(from: position, to: target, start: ProcessInfo.processInfo.systemUptime)
+        // The way back to Live folds the rows as it flies, not after it lands: the ruler holds still either way.
+        if target == 0, let configuration, configuration.showsCrumbs, configuration.chromeShown,
+           drawer?.anchorsResizeToBottom == true {
+            configuration.onChrome(false)
+        }
         let target = HistoryRulerLiveFrameTarget(ruler: self)
         let link = CADisplayLink(target: target, selector: #selector(HistoryRulerLiveFrameTarget.frame(_:)))
         let maximum = Float(window?.windowScene?.screen.maximumFramesPerSecond ?? 60)
@@ -4682,6 +4699,9 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
                                  height: max(0, bounds.height - frameHeight - shelfHeight))
         let contentSize = CGSize(width: bounds.width + maximumOffset, height: rulerBounds.height)
         guard anchoredPosition != nil || laidOutRuler != rulerBounds || scrollView.contentSize != contentSize else { return }
+        // Rows arriving above a ruler in motion move it within this view and nothing else: resetting its offset
+        // there would end the drag's momentum.
+        let widthKept = laidOutRuler.width == rulerBounds.width && scrollView.contentSize.width == contentSize.width
         suppressScroll = true
         // A fold in progress holds transforms on these views, so they are placed by center and size.
         place(crumbScroll, CGRect(x: 0, y: crumbTop, width: bounds.width, height: configuration?.showsCrumbs == true ? 44 : 0))
@@ -4692,6 +4712,14 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         place(ticks, rulerBounds)
         place(scrollView, rulerBounds)
         laidOutRuler = rulerBounds
+        if anchoredPosition == nil, widthKept, moving {
+            if contentView.frame.height != contentSize.height {
+                contentView.frame.size.height = contentSize.height
+                scrollView.contentSize = contentSize
+            }
+            suppressScroll = false
+            return
+        }
         contentView.frame = CGRect(origin: .zero, size: contentSize)
         scrollView.contentSize = contentSize
         let offset = CGPoint(x: ticks.scale.contentOffset(at: ticks.mapping.reverseCoordinate(at: anchor),
@@ -4729,9 +4757,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
             shelf.isHidden = false
         }
         rideDrawerTop(0)
-        var parent: UIResponder? = next
-        while let responder = parent, !(responder is MapControlPanelController) { parent = responder.next }
-        (parent as? MapControlPanelController)?.anchorResizeToBottom(
+        drawer?.anchorResizeToBottom(
             travel: shown ? HistoryShelfView.travel : -HistoryShelfView.travel) { [weak self] offset in
             guard let self, self.foldRevision == revision else { return }
             self.rideDrawerTop(offset)
@@ -4771,9 +4797,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
                 shelf.isHidden = false
             }
         }
-        var parent: UIResponder? = next
-        while let responder = parent, !(responder is MapControlPanelController) { parent = responder.next }
-        (parent as? MapControlPanelController)?.anchorResizeToBottom(travel: shown ? CGFloat(travel) : -CGFloat(travel)) { _ in }
+        drawer?.anchorResizeToBottom(travel: shown ? CGFloat(travel) : -CGFloat(travel)) { _ in }
         // The glass reaches the rows' places first; fading sooner drew them over the grabber.
         UIView.animate(withDuration: shown ? 0.2 : 0.12, delay: shown ? 0.14 : 0,
                        options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]) { [self] in
@@ -4871,6 +4895,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         redraw()
         let bounded = scrolledPosition
         if let configuration { appliedRevision = configuration.onMove(bounded) }
+        openChrome(at: bounded)
         feedback(at: bounded, time: now)
         recordMotion()
     }
@@ -5037,7 +5062,27 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         return HistoryShelfFraming.wanted(span: historySpan, pointCount: configuration.rulerPointCount)
     }
 
-    // The drawer never changes height under a finger: the shelf folds after a gesture, settle or flight ends.
+    private var drawer: MapControlPanelController? {
+        var parent: UIResponder? = next
+        while let responder = parent, !(responder is MapControlPanelController) { parent = responder.next }
+        return parent as? MapControlPanelController
+    }
+
+    // Leaving Live brings the crumbs and shelf in at once, under the finger: the drawer grows up from its bottom
+    // edge, so the ruler holds still beneath it. Waiting for the scroll to coast to rest showed them late.
+    private func openChrome(at position: Double) {
+        guard position > 0, let configuration, configuration.showsCrumbs, !configuration.chromeShown,
+              configuration.active, drawer?.anchorsResizeToBottom == true else { return }
+        // The shelf arrives holding what was just lived: its frame ends now, as a shelf at Live's would.
+        if rollingShelf == nil, heldShelfFrame == nil {
+            let frame = currentShelfFrame()
+            rollingShelf = HistoryShelfFraming.rollingInterval(frame, now: Date(), calendar: Calendar.current).map { (frame, $0) }
+        }
+        configuration.onChrome(true)
+    }
+
+    // Every other change of height waits for the gesture, settle or flight to end: the shelf's own fold, and
+    // folding both rows away at Live.
     private func evaluateShelf() {
         guard let configuration, configuration.showsCrumbs, !moving, scaleEase == nil, pendingScaleCommit == nil else { return }
         let wanted = shelfWanted()
@@ -5523,6 +5568,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         redraw()
         let now = ProcessInfo.processInfo.systemUptime
         if let configuration { appliedRevision = configuration.onMove(bounded) }
+        openChrome(at: bounded)
         updateCoarseBubble()
         if shelfScrubbing { shelfFeedback(time: now) } else { feedback(at: bounded, time: now) }
         recordMotion()

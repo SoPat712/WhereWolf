@@ -308,7 +308,8 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         guard barGeometry == nil else { return }
         guard !isViewLoaded || !view.isHidden else { return }
         if interacting {
-            _ = freezePresentationGeometry()
+            // A resize riding the drawer's bottom edge holds the content still, so it runs on under a finger.
+            if bottomAnchor == nil { _ = freezePresentationGeometry() }
             return
         }
         guard !isDragging, spring == nil, view.bounds.width > 0 else {
@@ -555,14 +556,14 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
 
     private func scheduleMeasurement() {
         measurementNeeded = true
-        guard barGeometry == nil, !measurementScheduled, !isDragging, !contentInteracting,
+        guard barGeometry == nil, !measurementScheduled, !isDragging, !contentInteracting || bottomAnchor != nil,
               viewIfLoaded?.isHidden != true else { return }
         measurementScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             measurementScheduled = false
             guard !view.isHidden, barGeometry == nil else { return }
-            if !isDragging, !contentInteracting, measuredWidth > 0 {
+            if !isDragging, !contentInteracting || bottomAnchor != nil, measuredWidth > 0 {
                 updateMeasuredHeights()
                 let values = detents()
                 let target = position == .expanded ? values.expanded : values.collapsed
@@ -1056,19 +1057,28 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     // frame's offset so the rows above the change can stay with the top. `travel` is the change in height.
     @discardableResult
     func anchorResizeToBottom(travel: CGFloat, shifted: @escaping (CGFloat) -> Void) -> Bool {
+        // A resize still on its way has travel left; the new one starts from there, as its spring will.
+        let remaining = bottomAnchor == nil ? 0 : bottomAnchorOffset
         releaseBottomAnchor()
-        guard position == .expanded, barGeometry == nil, !view.isHidden, !isDragging, !scrollView.isScrollEnabled,
-              !UIAccessibility.isReduceMotionEnabled else { return false }
+        guard anchorsResizeToBottom else { return false }
         bottomAnchorRevision &+= 1
         let revision = bottomAnchorRevision
         bottomAnchor = (shifted, revision)
-        applyBottomAnchor(-travel)
+        applyBottomAnchor(remaining - travel)
+        // The new height was measured before this call, while a ruler in use still held measurements back.
+        if contentInteracting, measurementNeeded { scheduleMeasurement() }
         // Without a resize to follow, the content returns to the top.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, self.bottomAnchor?.revision == revision, self.spring?.resizesContent != true else { return }
             self.releaseBottomAnchor()
         }
         return true
+    }
+
+    // Whether a resize asked for now would hold the content still. One that would not waits for the finger.
+    var anchorsResizeToBottom: Bool {
+        isViewLoaded && position == .expanded && barGeometry == nil && !view.isHidden && !isDragging
+            && !scrollView.isScrollEnabled && !UIAccessibility.isReduceMotionEnabled
     }
 
     private func applyBottomAnchor(_ offset: CGFloat) {
