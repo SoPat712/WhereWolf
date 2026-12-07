@@ -109,6 +109,9 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     private var drawerPan: UIPanGestureRecognizer!
     static let settleFrequency: CGFloat = 22
     static let settleDamping: CGFloat = 0.8
+    // A resize of the open drawer for its own content lands without overshoot, a little faster: only opening
+    // and closing it bounces. A content resize that bounced made the whole sheet seem to jump.
+    static let contentFrequency: CGFloat = 28
     private var bottomAnchor: (shifted: (CGFloat) -> Void, revision: Int)?
     private var bottomAnchorRevision = 0
     private struct Settle {
@@ -626,9 +629,11 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     }
 
     // The drawer widens with the drag, from a compact tab capsule to a near full-width sheet.
+    // The width and corners blend only between the closed and open heights. A drawer held taller than its open
+    // height, as when its content shrank during a touch on the ruler, came out wider than the screen allows.
     private func width(for height: CGFloat,
                        detents: (collapsed: CGFloat, expanded: CGFloat, content: CGFloat)) -> CGFloat {
-        let fraction = detents.content > 0 ? progress(for: height, detents: detents) : 0
+        let fraction = detents.content > 0 ? min(1, max(0, progress(for: height, detents: detents))) : 0
         return collapsedWidth() + (expandedWidth() - collapsedWidth()) * fraction
     }
 
@@ -652,7 +657,7 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     private func cornerRadius(for height: CGFloat,
                               detents: (collapsed: CGFloat, expanded: CGFloat, content: CGFloat)) -> CGFloat {
         let collapsedRadius = detents.collapsed / 2
-        let fraction = detents.content > 0 ? progress(for: height, detents: detents) : 0
+        let fraction = detents.content > 0 ? min(1, max(0, progress(for: height, detents: detents))) : 0
         return collapsedRadius + (expandedCornerRadius - collapsedRadius) * fraction
     }
 
@@ -1030,7 +1035,7 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         }
         let values = detents()
         let target = newPosition == .expanded ? values.expanded : values.collapsed
-        var frequency = Self.settleFrequency
+        var frequency = resizesContent ? Self.contentFrequency : Self.settleFrequency
 #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["WHEREWOLF_UI_AUDIT"] == "1" { frequency = 4.5 }
         settleSamples.removeAll(keepingCapacity: true)
@@ -1038,7 +1043,8 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         let releaseVelocity = reduceMotion ? 0 : velocity
         spring = Settle(start: animationClock?() ?? CACurrentMediaTime(), height: height, velocity: releaseVelocity,
-                        target: target, frequency: frequency, damping: reduceMotion ? 1 : Self.settleDamping,
+                        target: target, frequency: frequency,
+                        damping: reduceMotion || resizesContent ? 1 : Self.settleDamping,
                         resizesContent: resizesContent)
         if !resizesContent { releaseBottomAnchor() }
         UIView.performWithoutAnimation {
@@ -1198,6 +1204,8 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         let frame = sheet.convert(sheet.bounds, to: view.layer.presentation() ?? view.layer)
         return (frame.minY, view.bounds.height - closedBottomInset() - detents().collapsed)
     }
+
+    var sheetWidth: CGFloat { (effectView.layer.presentation() ?? effectView.layer).bounds.width }
 
     var isLayoutSettled: Bool {
         measuredWidth > 0 && !measurementNeeded && !measurementScheduled && spring == nil

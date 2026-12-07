@@ -112,7 +112,7 @@ Non-App Store builds open the QR review sheet with `-WhereWolfQRReviewPreview da
 `-WhereWolfQRScanPreview dawarich|setup|url|other` plays the scan with a dark camera stand-in;
 `-WhereWolfQRScanPreviewHold check|badge` holds the artwork.
 These render fixtures use a sample host/account and fake key, with no camera, network probe or settings writes.
-`-WhereWolfHistoryPreview phone|dawarich|busy` uses memory-only invented history (`busy` has short unnamed stops back to back, a trip per drive and a night away) and an offline map; `-WhereWolfHistoryPreviewOpen goto|ruler|month|year|all` opens its calendar or frame, and `photo` pins an invented photo to show the map's photo card; `-WhereWolfHistoryPreviewShelf day|week|month|year|all` holds the shelf at that frame, `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that crumb and `-WhereWolfHistoryPreviewDetails` opens Details, with no services, requests or persistent writes, outside App Store builds.
+`-WhereWolfHistoryPreview phone|dawarich|busy` uses memory-only invented history (`busy` has short unnamed stops back to back, a trip per drive and a night away) and an offline map; `-WhereWolfHistoryPreviewOpen goto|ruler|month|year|all` opens its calendar or frame, and `photo` pins an invented photo to show the map's photo card; `-WhereWolfHistoryPreviewShelf day|week|month|year|all` holds the shelf at that frame, `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that crumb and `-WhereWolfHistoryPreviewDetails` opens Details, `-WhereWolfHistoryPreviewTracker` shows the Tracker page itself with its tracking buttons in place of the preview's playback row, with no services, requests or persistent writes, outside App Store builds.
 
 Tests use an in-memory queue and mocked `wherewolf.test` requests. Objective-C tests
 reach app Swift types through protocols and `NSClassFromString`; never import the
@@ -255,7 +255,10 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   Before iOS 26, tween to the full-width native bar with square
   corners. Keep per-frame drawer geometry and map-credit updates in UIKit. The
   spring requests the screen's maximum refresh rate, with the iPhone
-  ProMotion plist opt-in enabled. Freeze drawer sizing while the history ruler
+  ProMotion plist opt-in enabled. Only opening and closing the drawer bounce; a resize of the open drawer for its
+  own content settles critically damped and a little faster (`contentFrequency`), since a content resize that
+  overshot made the whole sheet seem to jump. Width and corners blend only between the closed and open heights:
+  a drawer held taller than its open height by a touch on the ruler came out wider than the open sheet. Freeze drawer sizing while the history ruler
   drags or coasts on the active Tracker tab; update hosted controls only when
   their tab changes. The controls host keeps both Tracker and Trip built (`DrawerPages`), the hidden one
   invisible, untouchable and taking no room, since building a page took 30–70 ms at the start of every switch;
@@ -399,7 +402,9 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   change of layout, so momentum carries on. A drag held against the Live edge has not left Live. Returning folds
   them away: with the flight when Live is tapped, or once the ruler rests at Live after a drag. The chips and the
   buttons fade in transactions of their own (`historyChips`, `historyControls`), since an animation in the update
-  that changes the ruler's height would slide them across a layout the drawer places at once; with Details open
+  that changes the ruler's height would slide them across a layout the drawer places at once. The tracking and
+  playback rows share one place, the leaving row fading out before the arriving one fades in: a slide made the
+  buttons seem to shift, and a crossfade showed both rows' buttons at once; with Details open
   the buttons wait for the finger, as their pages differ in height. Dragging teaches the rest, so no hint text is
   shown.
   While browsing, the shelf hides only when the history is under three hours, so the drawer keeps one height:
