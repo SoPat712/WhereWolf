@@ -313,6 +313,11 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   Measure the controls' natural height independently of the pinned host proposal; closing Details must
   retarget the existing spring, including after deferred ruler or server publication.
   Details uses one labeled capsule in both modes.
+  Cards inside the open drawer (the ruler's panel, Details, Recent Trips) sit 16 points in on a 30-point radius
+  (`DrawerMetrics`), concentric with the drawer's 46-point corners like the tab strip at 15 in on 31. Every
+  button in the drawer is 44 points tall (`DrawerMetrics.controlContent` inside small glass buttons), and both
+  pages' main buttons read in semibold subheadline: they were 41 and 49 points, so the main button changed size
+  as the tabs swapped.
   The history ruler is 62 points high with a 22-point top label lane. A fixed 44-point breadcrumb row
   above it names the needle's year › month › week › day, plus All: only levels the history spans (year
   from 365 days, month from 30, week from 7; the day crumb always, reading Today under a day of history)
@@ -404,11 +409,11 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   The layout changes at once; the picture follows the drawer. For that one resize the drawer rides its content
   on its bottom edge (`anchorResizeToBottom`: the host is offset by the height still to travel, per frame in
   UIKit), so the ruler and every row below it hold still on screen. The crumbs give the reported offset back
-  and stay with the drawer's top, the panel's top edge follows on a 0.2-second curve fitted to the drawer's spring, the only
-  glass that redraws, and the shelf fades in or out of the gap. Reduce Motion, a closed drawer and scrolling
+  and stay with the drawer's top, the panel's top edge follows on a 0.2-second curve fitted to the drawer's spring, and the shelf fades in or out of the gap. Reduce Motion, a closed drawer and scrolling
   content place everything at once.
-  Its glass panel is not interactive:
-  interactive glass follows touches across the whole window and took presses from menus open above it. Cached
+  The ruler sits on a flat card like Details and Recent Trips, not glass on glass: the drawer is the one glass
+  layer. Never make it interactive glass, which follows touches across the whole window and took presses from
+  menus open above it. Cached
   `HistoryLandmarks` point-index metadata builds on a utility queue, coalescing new
   points to at most once per 30 seconds and promptly rebuilding for snapshots, expiry,
   retention, Wi-Fi Places, calendar or locale changes. A reload that both expires and appends
@@ -941,7 +946,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   Keep MapKit's native credit and working Legal link at the top left, just under
   the clock on phones with a tall status area. Keep the
   speedometer above Map Style, Location, Zoom In and Zoom Out glass controls
-  in one column at the top right. Place tab controls just above the home indicator;
+  in one column at the top right. The speedometer takes the column's 52-point width and round ends, and the
+  replay status beside it the same radius, so the stack reads as one piece. Place tab controls just above the home indicator;
   their geometry is measured from Find My screenshots on a 402-point phone. Closed, the
   capsule is 346 wide and about 76 tall with its bottom 28 points up, clear of the home
   indicator. Open, the sheet is 382 wide with its bottom 8 points up, and the 352-wide tab
