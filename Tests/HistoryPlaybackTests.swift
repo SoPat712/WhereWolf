@@ -4,6 +4,23 @@ import SwiftUI
 @testable import WhereWolf
 
 final class HistoryPlaybackTests: XCTestCase {
+    @MainActor func testADragHeldAgainstTheLiveEdgeStaysAtLive() {
+        let points = locations(8)
+        let model = HistoryPlaybackModel(pointLoader: { _, done in done(points) },
+                                        payloadLoader: { ids, done in done(self.payloads(ids)) })
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        model.beginRulerInteraction()
+        model.scrub(rulerPosition: 0, liveEdge: Date())
+        XCTAssertFalse(model.isBrowsing)
+        model.scrub(rulerPosition: 0.4, liveEdge: Date())
+        XCTAssertTrue(model.isBrowsing)
+        model.scrub(rulerPosition: 0, liveEdge: Date())
+        XCTAssertTrue(model.isBrowsing, "Back at the edge with the finger down is still history until it lifts")
+        model.endRulerInteraction(at: 0) { model.returnToLive() }
+        XCTAssertFalse(model.isBrowsing)
+    }
+
     @MainActor func testShelfNavigationPublishesOneExactDestinationWithoutScrubFrames() {
         let points = locations(8)
         let model = HistoryPlaybackModel(pointLoader: { _, done in done(points) },
@@ -4576,6 +4593,39 @@ final class HistoryShelfPolishTests: XCTestCase {
         XCTAssertTrue(harness.ruler.shelfVisible)
         XCTAssertFalse(shelf.isHidden)
         XCTAssertEqual(shelf.frame.minY, 44)
+    }
+
+    @MainActor func testRowsArrivingAboveAMovingRulerLeaveItsScrollAlone() throws {
+        let harness = harness(reduceMotion: true)
+        defer { harness.ruler.cancelMotion() }
+        var asked: [Bool] = []
+        harness.configuration.onChrome = { asked.append($0) }
+        harness.configuration.chromeShown = false
+        harness.configuration.position = 0
+        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true, chrome: false)
+        harness.ruler.frame = harness.window.bounds
+        harness.ruler.configure(harness.configuration)
+        harness.ruler.layoutIfNeeded()
+        XCTAssertTrue(asked.isEmpty, "At Live the rows stay folded")
+        let scroll = try XCTUnwrap(harness.ruler.subviews.compactMap { $0 as? UIScrollView }.first)
+        XCTAssertEqual(scroll.frame.minY, 0)
+        harness.ruler.scrollViewWillBeginDragging(scroll)
+        scroll.contentOffset.x -= 40.3
+        XCTAssertTrue(asked.isEmpty, "Without a drawer to hold the ruler still, the rows wait for the finger")
+        let offset = scroll.contentOffset
+        // The rows arrive mid-drag: the update comes first, the new bounds after it.
+        harness.configuration.chromeShown = true
+        harness.ruler.configure(harness.configuration)
+        XCTAssertEqual(scroll.bounds.height, HistoryRulerContainer.height(shelf: true, chrome: false),
+                       "The scroll view keeps its height until the bounds arrive")
+        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true)
+        harness.ruler.frame = harness.window.bounds
+        harness.ruler.layoutIfNeeded()
+        XCTAssertTrue(harness.ruler.chromeVisible)
+        XCTAssertEqual(scroll.frame.minY, 96)
+        XCTAssertEqual(scroll.contentOffset, offset, "Resetting the offset would end the drag's momentum")
+        harness.ruler.scrollViewDidEndDragging(scroll, willDecelerate: false)
+        XCTAssertTrue(asked.isEmpty, "Away from Live with its rows shown, the ruler asks for nothing")
     }
 
     @MainActor func testFoldingAnswersInLayoutAtOnceAndLeavesNoOffsetWithoutADrawer() throws {
