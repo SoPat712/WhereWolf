@@ -2223,11 +2223,11 @@ struct HistoryRuler: View {
             var jump = Transaction()
             jump.disablesAnimations = true
             withTransaction(jump) { panelTop = new - old }
-            // The drawer's spring starts on the next turn of the run loop too. This curve stays within two
-            // points of it all the way, so the card keeps its gap under the drawer's top; a curve with an end
-            // keeps it from redrawing through a spring's tail.
+            // The drawer's content spring starts on the next turn of the run loop too. This curve stays within
+            // about a point of it all the way, so the card keeps its gap under the drawer's top; a curve with an
+            // end keeps it from redrawing through a spring's tail.
             DispatchQueue.main.async {
-                withAnimation(.timingCurve(0.2, 0, 0.4, 1, duration: 0.2)) { panelTop = 0 }
+                withAnimation(.timingCurve(0.2, 0.1, 0.2, 1, duration: 0.24)) { panelTop = 0 }
             }
         }
         .padding(.horizontal, 16)

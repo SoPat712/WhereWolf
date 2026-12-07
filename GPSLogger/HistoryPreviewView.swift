@@ -345,6 +345,9 @@ struct HistoryPreviewView: View {
     @ViewBuilder private var controls: some View {
         if !session.ready {
             ProgressView().frame(height: 174)
+        } else if mapTab == 0, ProcessInfo.processInfo.arguments.contains("-WhereWolfHistoryPreviewTracker") {
+            // The Tracker page itself, so leaving Live swaps its tracking buttons for playback as on a phone.
+            TrackerView(history: session.history, onLive: session.history.returnToLive)
         } else if mapTab == 0 {
             VStack(spacing: 8) {
                 HistoryRuler(history: session.history, onLive: session.history.returnToLive, metric: true,

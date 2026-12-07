@@ -18,37 +18,41 @@ struct TrackerView: View {
     var body: some View {
         VStack(spacing: 8) {
             HistoryRuler(history: history, onLive: onLive, trips: TripLog.trips.map { $0.start...$0.end })
-            if historyControls {
-                HistoryPlaybackView(history: history)
-                    .transition(.opacity.combined(with: .offset(y: 8)))
-            } else {
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        trackingButton
-                        DrawerDetailsButton(expanded: $showingDetails, subject: "location")
-                        Button { bridge.retryPendingUpload() } label: {
-                            HStack(spacing: 5) {
-                                if let uploadProblemSymbol {
-                                    Image(systemName: uploadProblemSymbol)
-                                        .foregroundStyle(.orange)
-                                        .accessibilityHidden(true)
+            // The two rows share one place, and one leaves before the other arrives: a slide made the buttons
+            // seem to shift, and a crossfade showed both rows' buttons at once, two Details among them.
+            ZStack(alignment: .top) {
+                if historyControls {
+                    HistoryPlaybackView(history: history)
+                        .transition(controlsSwap)
+                } else {
+                    VStack(spacing: 8) {
+                        HStack(spacing: 8) {
+                            trackingButton
+                            DrawerDetailsButton(expanded: $showingDetails, subject: "location")
+                            Button { bridge.retryPendingUpload() } label: {
+                                HStack(spacing: 5) {
+                                    if let uploadProblemSymbol {
+                                        Image(systemName: uploadProblemSymbol)
+                                            .foregroundStyle(.orange)
+                                            .accessibilityHidden(true)
+                                    }
+                                    Text(bridge.uploadPresentation.buttonTitle)
                                 }
-                                Text(bridge.uploadPresentation.buttonTitle)
+                                .font(.caption.weight(.semibold))
+                                .frame(minHeight: DrawerMetrics.controlContent)
                             }
-                            .font(.caption.weight(.semibold))
-                            .frame(minHeight: DrawerMetrics.controlContent)
+                            .glassButtonStyle()
+                            .buttonBorderShape(.capsule)
+                            .disabled(!bridge.uploadPresentation.canSend)
+                            .accessibilityValue(uploadProblemSymbol == nil ? "\(bridge.queueCount) points waiting" : uploadSummary)
                         }
-                        .glassButtonStyle()
-                        .buttonBorderShape(.capsule)
-                        .disabled(!bridge.uploadPresentation.canSend)
-                        .accessibilityValue(uploadProblemSymbol == nil ? "\(bridge.queueCount) points waiting" : uploadSummary)
+                        .controlSize(.small)
+                        .frame(minHeight: 44)
+                        .padding(.horizontal, 16)
+                        if showingDetails { overview }
                     }
-                    .controlSize(.small)
-                    .frame(minHeight: 44)
-                    .padding(.horizontal, 16)
-                    if showingDetails { overview }
+                    .transition(controlsSwap)
                 }
-                .transition(.opacity.combined(with: .offset(y: 8)))
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -62,13 +66,18 @@ struct TrackerView: View {
         }
     }
 
+    private var controlsSwap: AnyTransition {
+        reduceMotion ? .identity : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.09)),
+                                               removal: .opacity.animation(.easeIn(duration: 0.09)))
+    }
+
     private func swapControls() {
         let browsing = history.isBrowsing
         guard browsing != historyControls else { return }
         // Both rows are one height, so they trade places under a moving ruler. Open details make this page
         // taller than the other, and a drawer resizing for that would move the ruler: it waits for the finger.
         if history.isRulerInteracting, showingDetails { return }
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: history.isRulerInteracting ? 0.2 : 0.3)) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.23)) {
             historyControls = browsing
         }
     }

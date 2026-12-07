@@ -350,6 +350,41 @@ final class DrawerLayoutTests: XCTestCase {
         }
     }
 
+    func testAContentResizeLandsWithoutOvershootAndKeepsTheOpenWidth() async throws {
+        try await withDrawer { panel, state in
+            guard !UIAccessibility.isReduceMotionEnabled else { return }
+            let width = panel.sheetWidth
+            let shortTop = panel.currentGeometry().top
+            var tops: [CGFloat] = [], widths: [CGFloat] = []
+            state.expanded = true
+            try await self.waitForFrames("The taller content settled") {
+                tops.append(panel.currentGeometry().top)
+                widths.append(panel.sheetWidth)
+                return panel.isLayoutSettled && state.marker.accessibilityValue == "true"
+            }
+            let tallTop = panel.currentGeometry().top
+            XCTAssertLessThan(tallTop, shortTop - 100)
+            XCTAssertGreaterThanOrEqual(tops.min() ?? tallTop, tallTop - 0.5, "A content resize does not overshoot")
+            XCTAssertLessThanOrEqual(widths.max() ?? width, width + 0.5)
+            // A touch on the ruler can stop a shrink partway, leaving the drawer taller than its open height.
+            state.expanded = false
+            try await self.waitForFrames("The shrink has begun") {
+                panel.currentGeometry().top > tallTop + 20 && !panel.isLayoutSettled
+            }
+            panel.setContentInteracting(true)
+            XCTAssertLessThan(panel.currentGeometry().top, shortTop - 1, "Held partway")
+            XCTAssertEqual(panel.sheetWidth, width, accuracy: 0.5, "A drawer held taller keeps the open width")
+            panel.setContentInteracting(false)
+            tops.removeAll()
+            try await self.waitForFrames("The shorter content settled") {
+                tops.append(panel.currentGeometry().top)
+                return panel.isLayoutSettled && state.marker.accessibilityValue == "false"
+            }
+            XCTAssertLessThanOrEqual(tops.max() ?? shortTop, shortTop + 0.5, "Shrinking does not overshoot either")
+            XCTAssertEqual(panel.currentGeometry().top, shortTop, accuracy: 0.5)
+        }
+    }
+
     func testAResizeAnchoredToTheBottomRunsWhileItsContentIsInUse() async throws {
         try await withDrawer { panel, state in
             guard !UIAccessibility.isReduceMotionEnabled else {
