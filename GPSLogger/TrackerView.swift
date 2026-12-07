@@ -36,7 +36,7 @@ struct TrackerView: View {
                                 Text(bridge.uploadPresentation.buttonTitle)
                             }
                             .font(.caption.weight(.semibold))
-                            .frame(minHeight: 32)
+                            .frame(minHeight: DrawerMetrics.controlContent)
                         }
                         .glassButtonStyle()
                         .buttonBorderShape(.capsule)
@@ -207,6 +207,7 @@ struct TrackerView: View {
     }
 
     private var uploadSummary: String {
+        if !bridge.destinationSet { return bridge.queueCount > 0 ? "No destination set" : "Not set up" }
         if bridge.uploadPresentation.showsStatus { return bridge.uploadPresentation.statusText }
         if let error = bridge.latestSendError { return "Last send failed: \(error)" }
         if bridge.waitingForWifi && bridge.queueCount > 0 { return "Waiting for Wi-Fi" }
@@ -228,7 +229,7 @@ struct TrackerView: View {
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity, minHeight: 32)
+                .frame(maxWidth: .infinity, minHeight: DrawerMetrics.controlContent)
         }
         .glassButtonStyle(prominent: true, tint: bridge.trackingEnabled ? .red : .blue)
     }
@@ -262,10 +263,10 @@ struct TrackerSpeedometer: View {
                 .foregroundStyle(.secondary)
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 8)
         .padding(.vertical, 10)
-        .frame(minWidth: 64)
-        .glassPanel(cornerRadius: 20)
+        // The width and round ends of the control column beneath it, so the two read as one stack.
+        .frame(width: MapChrome.width)
+        .glassPanel(cornerRadius: MapChrome.width / 2)
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(isReplaying ? "Recorded" : "Current") speed \(displayedSpeed) \(bridge.speedUnit)")
@@ -320,7 +321,7 @@ struct ReplayStatusOverlay: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: MapChrome.replayStatusWidth, minHeight: height)
-        .glassPanel(cornerRadius: 20)
+        .glassPanel(cornerRadius: MapChrome.width / 2)
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(status))

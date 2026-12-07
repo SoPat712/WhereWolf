@@ -1851,7 +1851,7 @@ struct HistoryPlaybackView: View {
             Button { history.jumpToStop(-1) } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 20 : 15, weight: .semibold))
-                    .frame(width: 32, height: 32)
+                    .frame(width: DrawerMetrics.controlContent, height: DrawerMetrics.controlContent)
                     .contentShape(Rectangle())
             }
             .glassButtonStyle()
@@ -1863,7 +1863,7 @@ struct HistoryPlaybackView: View {
                 Image(systemName: history.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 17, weight: .semibold))
                     .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 32, height: 32)
+                    .frame(width: DrawerMetrics.controlContent, height: DrawerMetrics.controlContent)
             }
             .glassButtonStyle(prominent: true, tint: .blue)
             .buttonBorderShape(.circle)
@@ -1873,7 +1873,7 @@ struct HistoryPlaybackView: View {
             Button { history.jumpToStop(1) } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: dynamicTypeSize.isAccessibilitySize ? 20 : 15, weight: .semibold))
-                    .frame(width: 32, height: 32)
+                    .frame(width: DrawerMetrics.controlContent, height: DrawerMetrics.controlContent)
                     .contentShape(Rectangle())
             }
             .glassButtonStyle()
@@ -1891,7 +1891,7 @@ struct HistoryPlaybackView: View {
                 Text(ReplayPacing.label(for: history.playbackRate))
                     .font((dynamicTypeSize.isAccessibilitySize ? Font.system(size: 17, weight: .semibold)
                            : Font.subheadline.weight(.semibold)).monospacedDigit())
-                    .frame(minWidth: 40, minHeight: 32)
+                    .frame(minWidth: 40, minHeight: DrawerMetrics.controlContent)
             }
             .glassButtonStyle()
             .accessibilityLabel("Playback speed")
@@ -2028,7 +2028,7 @@ private struct HistoryRulerPanelShape: Shape {
         var rect = rect
         rect.origin.y += top
         rect.size.height = max(44, rect.height - top)
-        return Path(roundedRect: rect, cornerRadius: 22, style: .continuous)
+        return Path(roundedRect: rect, cornerRadius: DrawerMetrics.cardRadius, style: .continuous)
     }
 }
 
@@ -2216,17 +2216,16 @@ struct HistoryRuler: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        // Interactive glass follows touches anywhere in the window, so it took presses meant for a menu
-        // open above the ruler.
-        .glassPanel(in: HistoryRulerPanelShape(top: panelTop))
+        // A card like the drawer's others, not glass on glass: the drawer is the one glass layer.
+        .background(Color.drawerCard, in: HistoryRulerPanelShape(top: panelTop))
         .onChange(of: rulerHeight) { old, new in
             guard !reduceMotion, history.consumerActive, scenePhase == .active else { return }
             var jump = Transaction()
             jump.disablesAnimations = true
             withTransaction(jump) { panelTop = new - old }
             // The drawer's spring starts on the next turn of the run loop too. This curve stays within two
-            // points of it all the way, so the glass keeps its gap under the drawer's top; a curve with an end
-            // keeps the glass from redrawing through a spring's tail.
+            // points of it all the way, so the card keeps its gap under the drawer's top; a curve with an end
+            // keeps it from redrawing through a spring's tail.
             DispatchQueue.main.async {
                 withAnimation(.timingCurve(0.2, 0, 0.4, 1, duration: 0.2)) { panelTop = 0 }
             }

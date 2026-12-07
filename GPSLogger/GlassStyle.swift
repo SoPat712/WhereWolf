@@ -534,7 +534,7 @@ struct DrawerDetailsButton: View {
             Label("Details", systemImage: expanded ? "info.circle.fill" : "info.circle")
                 .font(.caption.weight(.semibold))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(minHeight: 32)
+                .frame(minHeight: DrawerMetrics.controlContent)
         }
         .glassButtonStyle(tint: expanded ? .blue : nil)
         .buttonBorderShape(.capsule)
@@ -543,12 +543,22 @@ struct DrawerDetailsButton: View {
     }
 }
 
+// Cards inside the open drawer sit 16 points in from its 46-point corners, so theirs are 30: concentric with
+// the drawer and with the tab strip below, which sits 15 in on a 31-point radius.
+enum DrawerMetrics {
+    static let cardInset: CGFloat = 16
+    static let cardRadius: CGFloat = 30
+    // Every button in the drawer is 44 points tall: small glass buttons add 9 to their content. The Tracker's
+    // were 41 and the Trip page's 49, so the main button changed size as the tabs swapped.
+    static let controlContent: CGFloat = 35
+}
+
 extension View {
     func drawerCard() -> some View {
         padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.drawerCard, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-            .padding(.horizontal, 16)
+            .background(Color.drawerCard, in: RoundedRectangle(cornerRadius: DrawerMetrics.cardRadius, style: .continuous))
+            .padding(.horizontal, DrawerMetrics.cardInset)
     }
 }
 

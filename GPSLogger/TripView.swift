@@ -27,10 +27,12 @@ struct TripView: View {
                 modeRow
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottom)))
             }
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 tripButton
-                DrawerCircleButton(symbol: "slider.horizontal.3", label: "Trip Settings") { sheet = .settings }
+                DrawerCircleButton(symbol: "slider.horizontal.3", label: "Trip Settings",
+                                   contentSize: DrawerMetrics.controlContent) { sheet = .settings }
             }
+            .controlSize(.small)
             .padding(.horizontal, 16)
             if !bridge.tripInProgress && !bridge.recentTrips.isEmpty {
                 recentTrips
@@ -238,8 +240,8 @@ struct TripView: View {
                     }
                 }
             }
-            .background(Color.drawerCard, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .padding(.horizontal, 16)
+            .background(Color.drawerCard, in: RoundedRectangle(cornerRadius: DrawerMetrics.cardRadius, style: .continuous))
+            .padding(.horizontal, DrawerMetrics.cardInset)
         }
     }
 
@@ -254,9 +256,8 @@ struct TripView: View {
                     .symbolEffect(.bounce, value: started + ended)
                 Text(recording ? "End Trip" : "Start Trip")
             }
-            .font(.headline)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, minHeight: DrawerMetrics.controlContent)
         }
         .glassButtonStyle(prominent: true, tint: recording ? .red : .blue)
     }
