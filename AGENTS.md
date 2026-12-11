@@ -966,8 +966,9 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   Keep MapKit's native credit and working Legal link at the top left, just under
   the clock on phones with a tall status area. Keep the
   speedometer above Map Style, Location, Zoom In and Zoom Out glass controls
-  in one column at the top right. The speedometer takes the column's 52-point width and round ends, and the
-  replay status beside it the same radius, so the stack reads as one piece. Place tab controls just above the home indicator;
+  in one column at the top right. The speedometer is a 52-point disc, the column's width, holding only the number
+  and its unit (a tall capsule crowded its label into the round ends); replay tints the number blue, and the replay
+  status beside it shares the 26-point radius, so the stack reads as one piece. Place tab controls just above the home indicator;
   their geometry is measured from Find My screenshots on a 402-point phone. Closed, the
   capsule is 346 wide and about 76 tall with its bottom 28 points up, clear of the home
   indicator. Open, the sheet is 382 wide with its bottom 8 points up, and the 352-wide tab
