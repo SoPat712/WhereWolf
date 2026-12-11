@@ -682,6 +682,19 @@ final class DawarichStopNameTests: XCTestCase {
         XCTAssertEqual(flown.dayCells.first?.hasGap, false, "A day whose only silence is a flight is not marked red")
     }
 
+    func testFlightRoutesReadInIATACodesWhereKnown() {
+        XCTAssertEqual(AirportCodes.iata(icao: "EGLL"), "LHR")
+        XCTAssertEqual(AirportCodes.iata(icao: "rjtt"), "HND")
+        XCTAssertEqual(AirportCodes.iata(icao: "AAAA"), nil)
+        XCTAssertEqual(AirportCodes.iata(icao: "EGL"), nil)
+        let known = DawarichFlight(id: 1, fromCode: "EGLL", toCode: "RJTT", fromName: nil, toName: nil, airline: nil,
+                                   number: nil, departure: nil, arrival: nil, lines: [])
+        XCTAssertEqual(known.route, "LHR → HND")
+        let unknown = DawarichFlight(id: 2, fromCode: "AAAA", toCode: nil, fromName: nil, toName: "Invented Field",
+                                     airline: nil, number: nil, departure: nil, arrival: nil, lines: [])
+        XCTAssertEqual(unknown.route, "AAAA → Invented Field")
+    }
+
     func testFlightMatcherNeedsMostOfTheGapOrTheGapInsideThePaddedFlight() {
         let dateOnly = DawarichFlight(id: 11, fromCode: "AAA", toCode: "BBB", fromName: nil, toName: nil, airline: nil,
                                       number: nil, departure: nil, arrival: nil, lines: [])

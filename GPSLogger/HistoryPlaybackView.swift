@@ -3974,6 +3974,10 @@ private final class HistoryShelfPlate {
         // The lane reads thick where you stayed, in the place's color, thin where you moved, dashed blue where
         // you flew and dashed red where nothing was recorded.
         private static let lane = (top: CGFloat(26), height: CGFloat(8))
+        private static let flightFont = UIFont.systemFont(ofSize: 9, weight: .semibold)
+        private static let flightSymbol = UIImage(systemName: "airplane",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))?
+            .withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
 
         private typealias Band = HistoryShelfLane.Band
 
@@ -3999,14 +4003,32 @@ private final class HistoryShelfPlate {
                 color.setStroke()
                 dashes.stroke()
             }
+            // An airplane on the flight's dashes, with its route where the stretch has room.
+            func flightLabel(_ flight: DawarichFlight, _ left: CGFloat, _ right: CGFloat) {
+                guard let symbol = Self.flightSymbol else { return }
+                let attributes: [NSAttributedString.Key: Any] = [.font: Self.flightFont, .foregroundColor: UIColor.systemBlue]
+                let route = flight.route as NSString
+                let full = symbol.size.width + 3 + ceil(route.size(withAttributes: attributes).width)
+                let showsRoute = right - left >= full + 8
+                let width = showsRoute ? full : symbol.size.width
+                guard right - left >= symbol.size.width + 4 else { return }
+                let x = ((left + right - width) / 2 * spec.scale).rounded() / spec.scale
+                context.clear(CGRect(x: x - 3, y: lane.minY - 3, width: width + 6, height: lane.height + 6))
+                symbol.draw(at: CGPoint(x: x, y: lane.midY - symbol.size.height / 2))
+                if showsRoute {
+                    route.draw(at: CGPoint(x: x + symbol.size.width + 3, y: lane.midY - Self.flightFont.lineHeight / 2),
+                               withAttributes: attributes)
+                }
+            }
             var bands: [Band] = []
             let fine = spec.frame == .day || spec.frame == .week
             if fine {
                 for gap in landmarks.gaps {
                     let end = landmarks.rulerTimestamp(at: gap.index), start = end.addingTimeInterval(-gap.duration)
                     guard end >= interval.start, start <= interval.end else { continue }
-                    noData(spec.x(at: max(interval.start, start)), spec.x(at: min(interval.end, end)),
-                           color: gap.flight == nil ? .systemRed : .systemBlue)
+                    let left = spec.x(at: max(interval.start, start)), right = spec.x(at: min(interval.end, end))
+                    noData(left, right, color: gap.flight == nil ? .systemRed : .systemBlue)
+                    if let flight = gap.flight { flightLabel(flight, left, right) }
                 }
                 let stops = landmarks.stops
                 var index = HistoryLandmarks.lowerBound(stops.count) { stops[$0].departure >= interval.start }

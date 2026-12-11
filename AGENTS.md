@@ -703,7 +703,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   exempt from eviction like places, and `DawarichStopNames.flights` publishes only flights with both times; date-only
   flights wait. A silence of Coverage's gap is a flight's when the flight covers more than half of it or the gap lies
   within the flight padded by an hour each side (`HistoryFlightMatcher`): the ruler draws it blue with an airplane and
-  "AAA → BBB · 19h", the shelf dashes it blue, VoiceOver names the flight and a day whose only silences are flights is
+  "AAA → BBB · 19h" (IATA codes from a bundled table of OurAirports' scheduled airports, since Dawarich
+  passes AirTrail's ICAO ones; unknown codes stay ICAO), the shelf dashes it blue under an airplane and the route where it fits, VoiceOver names the flight and a day whose only silences are flights is
   not red. Before the phone's history only such flight silences between two downloaded fixes show. The map draws each
   flight whose window meets the replay route's span and the shelf's interval as its own overlay beneath the route:
   `MKGeodesicPolyline` between two airports, `MKPolyline` through a recorded track, dashed 6/5 blue at 2.5 points.
