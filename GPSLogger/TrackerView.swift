@@ -259,22 +259,19 @@ struct TrackerSpeedometer: View {
 
     private var displayedSpeed: String { speedValue.map(String.init) ?? "–" }
 
+    // A disc as wide as the control column beneath it, holding the number and its unit: a label naming the
+    // speed told nothing the number did not, and a tall capsule crowded the text into its round ends. Replay
+    // tints the number, since the status panel beside it says what is playing.
     var body: some View {
-        VStack(spacing: 0) {
-            Text(isReplaying ? "REPLAY" : "SPEED")
-                .font(.system(size: 9, weight: .bold))
-                .tracking(0.6)
-                .foregroundStyle(isReplaying ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-            SlidingSpeedReadout(value: speedValue, animated: !reduceMotion)
-                .frame(width: 48, height: 34)
+        VStack(spacing: -3) {
+            SlidingSpeedReadout(value: speedValue, animated: !reduceMotion, color: isReplaying ? .tintColor : .label)
+                .frame(width: MapChrome.width - 10, height: 28)
             Text(bridge.speedUnit)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 9, weight: .semibold))
+                .tracking(0.3)
                 .foregroundStyle(.secondary)
         }
-        .foregroundStyle(.primary)
-        .padding(.vertical, 10)
-        // The width and round ends of the control column beneath it, so the two read as one stack.
-        .frame(width: MapChrome.width)
+        .frame(width: MapChrome.width, height: MapChrome.width)
         .glassPanel(cornerRadius: MapChrome.width / 2)
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .accessibilityElement(children: .ignore)
@@ -404,12 +401,14 @@ private extension View {
 private struct SlidingSpeedReadout: UIViewRepresentable {
     let value: Int?
     let animated: Bool
+    var color: UIColor = .label
 
     func makeUIView(context: Context) -> SlidingSpeedLabel {
         SlidingSpeedLabel()
     }
 
     func updateUIView(_ view: SlidingSpeedLabel, context: Context) {
+        view.color = color
         view.setValue(value, animated: animated)
     }
 
@@ -423,6 +422,12 @@ final class SlidingSpeedLabel: UIView {
     private var incomingLabel = UILabel()
     private let stationaryLabel = UILabel()
     private(set) var displayedValue: Int?
+    var color: UIColor = .label {
+        didSet {
+            guard color != oldValue else { return }
+            for label in [currentLabel, incomingLabel, stationaryLabel] { label.textColor = color }
+        }
+    }
     private var requestedValue: Int?
     private var animator: UIViewPropertyAnimator?
     private var settleWork: DispatchWorkItem?
@@ -505,7 +510,7 @@ final class SlidingSpeedLabel: UIView {
                 let text = NSMutableAttributedString(string: value)
                 for index in 0..<value.utf16.count {
                     let fixed = sameWidth && unchanged[index]
-                    text.addAttribute(.foregroundColor, value: fixed == stationary ? UIColor.label : UIColor.clear,
+                    text.addAttribute(.foregroundColor, value: fixed == stationary ? self.color : UIColor.clear,
                                       range: NSRange(location: index, length: 1))
                 }
                 return text
