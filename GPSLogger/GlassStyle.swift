@@ -528,9 +528,13 @@ extension View {
 struct DrawerDetailsButton: View {
     @Binding var expanded: Bool
     let subject: String
+    var willToggle: (() -> Void)? = nil
 
     var body: some View {
-        Button { expanded.toggle() } label: {
+        Button {
+            willToggle?()
+            expanded.toggle()
+        } label: {
             Label("Details", systemImage: expanded ? "info.circle.fill" : "info.circle")
                 .font(.caption.weight(.semibold))
                 .contentTransition(.symbolEffect(.replace))

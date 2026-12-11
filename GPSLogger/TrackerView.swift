@@ -28,7 +28,7 @@ struct TrackerView: View {
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
                             trackingButton
-                            DrawerDetailsButton(expanded: $showingDetails, subject: "location")
+                            DrawerDetailsButton(expanded: $showingDetails, subject: "location", willToggle: history.stopRuler)
                             Button { bridge.retryPendingUpload() } label: {
                                 HStack(spacing: 5) {
                                     if let uploadProblemSymbol {
