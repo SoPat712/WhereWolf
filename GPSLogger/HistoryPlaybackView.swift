@@ -108,6 +108,7 @@ final class HistoryPlaybackModel {
     }
     private(set) var rulerPosition: Double?
     private(set) var rulerInteractionRevision = 0
+    private(set) var rulerStopRevision = 0
     private(set) var isRulerInteracting = false
     private(set) var rulerHold: ReplayRulerHold?
     private(set) var rulerHoldCancelled = false
@@ -1258,6 +1259,16 @@ final class HistoryPlaybackModel {
         flushDeferredReload()
     }
 
+    // A tap on a drawer control stops a coasting ruler where it is, as a touch on any scrolling view does, so
+    // what the control opens can resize the drawer at once rather than when the momentum runs out.
+    func stopRuler() {
+        guard isRulerInteracting, rulerHold == nil else { return }
+        // Its own counter: the ruler's frames hand the interaction revision straight back, so a change there can
+        // be taken up by a scroll frame before the ruler is configured and lost.
+        rulerStopRevision &+= 1
+        endRulerInteraction(cancelled: false)
+    }
+
     func endRulerInteraction(at position: Double, onLive: () -> Void) {
         if position <= 0 { onLive() }
         endRulerInteraction(cancelled: false)
@@ -1897,7 +1908,7 @@ struct HistoryPlaybackView: View {
             .accessibilityLabel("Playback speed")
             .accessibilityValue("\(ReplayPacing.label(for: history.playbackRate)) replay speed")
             Spacer(minLength: 0)
-            DrawerDetailsButton(expanded: $showingDetails, subject: "point")
+            DrawerDetailsButton(expanded: $showingDetails, subject: "point", willToggle: history.stopRuler)
         }
         .controlSize(.small)
         .frame(minHeight: 44)
@@ -2159,7 +2170,7 @@ struct HistoryRuler: View {
         VStack(spacing: 0) {
             HistoryRulerSurface(position: position, tickCount: tickCount,
                                 step: history.rulerStep, detents: history.rulerDetents,
-                                revision: history.rulerInteractionRevision,
+                                revision: history.rulerInteractionRevision, stopRevision: history.rulerStopRevision,
                                 active: history.consumerActive && scenePhase == .active,
                                 reduceMotion: reduceMotion, value: value,
                                 points: history.points, landmarks: history.rulerLandmarks, retentionInterval: history.retentionInterval,
@@ -2553,6 +2564,7 @@ struct HistoryRulerSurface: UIViewRepresentable {
     var step: Double
     var detents: HistoryRulerCoarseDrag.Detents
     var revision: Int
+    var stopRevision = 0
     var active: Bool
     var reduceMotion: Bool
     var value: String
@@ -4228,6 +4240,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     private let coarseFeedback = UIImpactFeedbackGenerator(style: .light)
     private var configuration: HistoryRulerSurface?
     private var appliedRevision = 0
+    private var appliedStopRevision: Int?
     private var suppressScroll = false
     private var dragging = false
     private var decelerating = false
@@ -4425,6 +4438,11 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         // choice made while the ruler coasts stops it where it is, so the scale eases around a still needle.
         if interrupted || (scaleChanged && (pinching || pendingScaleCommit != nil))
             || (externalStep && (dragging || decelerating || coarseDragging || liveScroll != nil)) { cancelMotion() }
+        // A tap on a drawer control stops the coasting ruler where it is; the model has already ended the interaction.
+        if let appliedStopRevision, appliedStopRevision != configuration.stopRevision, decelerating {
+            cancelMotion(notifying: false)
+        }
+        appliedStopRevision = configuration.stopRevision
         // Live flies the ruler back at the scale it shows, then eases to the new one.
         let shownIndex = Double(ticks.tickCount) - position
         let returnsToLive = configuration.position == 0 && (self.configuration?.position ?? 0) > 0 && !moving

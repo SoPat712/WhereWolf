@@ -405,7 +405,9 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   that changes the ruler's height would slide them across a layout the drawer places at once. The tracking and
   playback rows share one place, the leaving row fading out before the arriving one fades in: a slide made the
   buttons seem to shift, and a crossfade showed both rows' buttons at once; with Details open
-  the buttons wait for the finger, as their pages differ in height. Dragging teaches the rest, so no hint text is
+  the buttons wait for the finger, as their pages differ in height. A tap on Details stops a coasting ruler where it is, as a touch on any scrolling view
+  does, so the card opens at once (`stopRuler`; its own `rulerStopRevision`, since the ruler's scroll frames hand the
+  interaction revision straight back). Dragging teaches the rest, so no hint text is
   shown.
   While browsing, the shelf hides only when the history is under three hours, so the drawer keeps one height:
   folding it once the ruler showed all history moved every control beneath it by 52 points, away from the

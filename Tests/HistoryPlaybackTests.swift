@@ -21,6 +21,25 @@ final class HistoryPlaybackTests: XCTestCase {
         XCTAssertFalse(model.isBrowsing)
     }
 
+    @MainActor func testAControlTapStopsTheCoastingRulerWhereItIs() {
+        let points = locations(8)
+        let model = HistoryPlaybackModel(pointLoader: { _, done in done(points) },
+                                        payloadLoader: { ids, done in done(self.payloads(ids)) })
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        let idle = model.rulerStopRevision
+        model.stopRuler()
+        XCTAssertEqual(model.rulerStopRevision, idle, "A still ruler has nothing to stop")
+        model.beginRulerInteraction()
+        model.scrub(rulerPosition: 3.5, liveEdge: Date())
+        let coasting = model.rulerStopRevision
+        model.stopRuler()
+        XCTAssertEqual(model.rulerStopRevision, coasting + 1, "The ruler is told to stop its momentum")
+        XCTAssertFalse(model.isRulerInteracting, "The drawer may resize for what the tap opens")
+        XCTAssertTrue(model.isBrowsing)
+        XCTAssertEqual(model.rulerPosition, 3.5)
+    }
+
     @MainActor func testShelfNavigationPublishesOneExactDestinationWithoutScrubFrames() {
         let points = locations(8)
         let model = HistoryPlaybackModel(pointLoader: { _, done in done(points) },
