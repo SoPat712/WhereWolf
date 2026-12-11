@@ -339,6 +339,7 @@ struct NativeMapSurface: UIViewRepresentable {
     var replayServerDays: Set<Date> = []
     var replayNeedleTime: Date? = nil
     var replayHistoryInterval: DateInterval? = nil
+    var replayFlights: [DawarichFlight] = []
     var replayPublicationRevision = 0
     var replayCameraIntent = 0
     // An explicit settled interval can also drive day tracks whose raw points are not loaded.
@@ -968,6 +969,9 @@ struct NativeMapSurface: UIViewRepresentable {
             guard let route = replayRoute, let display = replayDisplay else { return }
             display.setHistoryInterval(parent.replayHistoryInterval, dates: route.timestamps,
                                        source: ObjectIdentifier(route)).apply(to: map)
+            display.setFlights(parent.replayFlights, span: route.timestamps.first.map { first in
+                first...max(first, route.timestamps[route.timestamps.count - 1])
+            }).apply(to: map)
             replayHighlightRange = replayHighlightRange.flatMap { display.visibleHighlight($0) }
             if let revealed = revealedHighlight, display.visibleHighlight(revealed) != revealed {
                 let clipped = display.visibleHighlight(revealed)

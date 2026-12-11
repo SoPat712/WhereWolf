@@ -16,6 +16,8 @@ struct HistoryPreviewConfiguration: Equatable {
     var opening: Opening = .ruler
     // Seconds each window of server points takes to arrive, to render loading as a slow server shows it.
     var latency: TimeInterval = 0
+    // With `dawarich`, an invented day trip by air three days ago, with the server's flights.
+    var flight = false
 
     static func parse(arguments: [String] = ProcessInfo.processInfo.arguments) -> Self? {
         func value(_ flag: String) -> String? {
@@ -24,7 +26,8 @@ struct HistoryPreviewConfiguration: Equatable {
         }
         guard let name = value("-WhereWolfHistoryPreview"), let source = Source(rawValue: name) else { return nil }
         return Self(source: source, opening: value("-WhereWolfHistoryPreviewOpen").flatMap(Opening.init(rawValue:)) ?? .ruler,
-                    latency: value("-WhereWolfHistoryPreviewLatency").flatMap(TimeInterval.init).map { min(30, max(0, $0)) } ?? 0)
+                    latency: value("-WhereWolfHistoryPreviewLatency").flatMap(TimeInterval.init).map { min(30, max(0, $0)) } ?? 0,
+                    flight: arguments.contains("-WhereWolfHistoryPreviewFlight"))
     }
 }
 
@@ -48,7 +51,8 @@ struct HistoryPreviewFixture {
         .init(latitude: 40 + north / 111_111, longitude: -30 + east / (111_111 * cos(40 * .pi / 180)))
     }
 
-    init(source: HistoryPreviewConfiguration.Source, now: Date = Date(), calendar: Calendar = .current, slow: Bool = false) {
+    init(source: HistoryPreviewConfiguration.Source, now: Date = Date(), calendar: Calendar = .current, slow: Bool = false,
+         flight: Bool = false) {
         self.source = source
         self.calendar = calendar
         self.now = calendar.startOfDay(for: now)
@@ -73,6 +77,38 @@ struct HistoryPreviewFixture {
                                    server: false, gap: offset == -1, busy: source == .busy ? Self.busyVariant(offset) : nil)
             phone += route.map(\.location)
             for point in route { payloads[point.location.id] = point.payload }
+        }
+        var flights: [DawarichFlight] = []
+        if flight, source == .dawarich {
+            // Out in the morning, an afternoon 1,700 km away over the ocean, back overnight. Each lands at the
+            // first fix after it, as a phone that logs on landing would.
+            let day = calendar.date(byAdding: .day, value: -3, to: today)!
+            func landing(after date: Date) -> Date? {
+                phone.first { $0.timestamp >= date }.map { $0.timestamp.addingTimeInterval(-600) }
+            }
+            let outStart = Self.time(10, 30, on: day, calendar: calendar)
+            let backStart = Self.time(19, 50, on: day, calendar: calendar)
+            if let outEnd = landing(after: Self.time(15, 30, on: day, calendar: calendar)), outEnd < backStart,
+               let backEnd = landing(after: backStart.addingTimeInterval(3 * 3_600)) {
+                let out = DateInterval(start: outStart, end: outEnd), back = DateInterval(start: backStart, end: backEnd)
+                let home = Self.coordinate(east: 0, north: 0), away = Self.coordinate(east: -1_400_000, north: 900_000)
+                phone = phone.compactMap { point in
+                    if out.contains(point.timestamp) || back.contains(point.timestamp) { return nil }
+                    guard point.timestamp > out.end, point.timestamp < back.start else { return point }
+                    return RecordedLocation(id: point.id, timestamp: point.timestamp,
+                        latitude: point.latitude + away.latitude - home.latitude,
+                        longitude: point.longitude + away.longitude - home.longitude)
+                }
+                payloads = payloads.filter { entry in phone.contains { $0.id == entry.key } }
+                func leg(_ id: Int64, _ from: String, _ to: String, _ window: DateInterval,
+                         _ a: CLLocationCoordinate2D, _ b: CLLocationCoordinate2D) -> DawarichFlight {
+                    DawarichFlight(id: id, fromCode: from, toCode: to, fromName: nil, toName: nil, airline: "Invented Air",
+                        number: "IA \(id)", departure: window.start, arrival: window.end,
+                        lines: [[.init(latitude: a.latitude, longitude: a.longitude),
+                                 .init(latitude: b.latitude, longitude: b.longitude)]])
+                }
+                flights = [leg(101, "AAA", "BBB", out, home, away), leg(102, "BBB", "AAA", back, away, home)]
+            }
         }
         if source == .empty { phone = []; payloads = [:] }
         else if source == .hour, let last = phone.last {
@@ -148,7 +184,8 @@ struct HistoryPreviewFixture {
             ordinal += 1
         }
         snapshot.stopNames = DawarichStopNames(places: stopPlaces, visits: visits,
-                                               days: Set(visits.map { calendar.startOfDay(for: $0.startedAt) }))
+                                               days: Set(visits.map { calendar.startOfDay(for: $0.startedAt) }),
+                                               flights: flights)
         server = snapshot
         serverDetails = details
     }
@@ -420,7 +457,8 @@ final class HistoryPreviewSession {
 
     init(configuration: HistoryPreviewConfiguration, now: Date = Date(), calendar: Calendar = .current) {
         self.configuration = configuration
-        let fixture = HistoryPreviewFixture(source: configuration.source, now: now, calendar: calendar, slow: configuration.latency > 0)
+        let fixture = HistoryPreviewFixture(source: configuration.source, now: now, calendar: calendar, slow: configuration.latency > 0,
+                                            flight: configuration.flight)
         self.fixture = fixture
         tripLog = TripLog(inMemory: fixture.trips)
         let server = configuration.source == .dawarich ? HistoryPreviewServerStore(fixture: fixture, latency: configuration.latency) : nil

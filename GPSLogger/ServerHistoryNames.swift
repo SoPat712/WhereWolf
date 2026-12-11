@@ -38,8 +38,10 @@ final class ServerHistoryNames {
                 guard self.generation == generation, !Task.isCancelled else { return }
                 try await self.cache.selectSource(identity)
                 let cached = try await self.cache.stopPlaces()
+                let flights = (try? await self.cache.flights()) ?? []
                 guard self.generation == generation, !Task.isCancelled else { return }
                 self.snapshot.places = cached
+                self.snapshot.flights = Self.timed(flights)
                 self.publish()
             } catch { /* Cached names survive an unavailable read. */ }
         }
@@ -55,9 +57,23 @@ final class ServerHistoryNames {
                 self.snapshot.places = places
                 self.publish()
             } catch { }
+            guard self.generation == generation, !Task.isCancelled else { return }
+            do {
+                let flights: [DawarichFlight]
+                // Servers without Flights (before 1.25) have none; other failures keep the cached list.
+                do { flights = try await client.flights() }
+                catch DawarichHistoryError.unavailable { flights = [] }
+                guard self.generation == generation, !Task.isCancelled else { return }
+                try await self.cache.storeFlights(flights)
+                guard self.generation == generation, !Task.isCancelled else { return }
+                self.snapshot.flights = Self.timed(flights)
+                self.publish()
+            } catch { }
         }
         schedule()
     }
+
+    private static func timed(_ flights: [DawarichFlight]) -> [DawarichFlight] { flights.filter { $0.window != nil } }
 
     func request(_ range: ClosedRange<Date>?, source: ServerHistoryRequestSource) {
         var days = Set<Date>()
@@ -127,7 +143,7 @@ final class ServerHistoryNames {
     private func publish() {
         publication &+= 1
         let revision = publication, generation = generation
-        let visits = visits, viewed = viewed, places = snapshot.places, calendar = calendar
+        let visits = visits, viewed = viewed, places = snapshot.places, flights = snapshot.flights, calendar = calendar
         DispatchQueue.global(qos: .utility).async { [weak self] in
             // A refreshed empty day must not inherit a stale overnight visit from another cached day.
             let values = viewed.flatMap { day -> [DawarichStopVisit] in
@@ -136,7 +152,7 @@ final class ServerHistoryNames {
             }
             let names = DawarichStopNames(places: places, visits: values.sorted {
                 $0.startedAt == $1.startedAt ? $0.id < $1.id : $0.startedAt < $1.startedAt
-            }, days: Set(visits.keys))
+            }, days: Set(visits.keys), flights: flights)
             DispatchQueue.main.async {
                 guard let self, self.generation == generation, self.publication == revision else { return }
                 self.snapshot = names

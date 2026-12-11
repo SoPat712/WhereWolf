@@ -346,6 +346,7 @@ final class DawarichStopNameTests: XCTestCase {
                 placeReads.increment()
                 mock.respond(object: [["id": 4, "name": "Office", "latitude": 40, "longitude": -73]])
             case "visits": visitReads.increment(); mock.respond(object: visits)
+            case "flights": mock.respond(status: 404, object: [:])
             default: XCTFail("Unexpected endpoint"); mock.respond(status: 404, object: [])
             }
         }
@@ -392,6 +393,7 @@ final class DawarichStopNameTests: XCTestCase {
         StopNamesProtocol.handler = { mock in
             switch mock.request.url?.lastPathComponent {
             case "places": mock.respond(pages: 0, object: [])
+            case "flights": mock.respond(status: 404, object: [:])
             case "timeline": mock.respond(object: ["days": []])
             case "visits": requested.fulfill()
             default: XCTFail("Unexpected endpoint")
@@ -484,6 +486,249 @@ final class DawarichStopNameTests: XCTestCase {
             catch { XCTAssertTrue(error is CancellationError) }
         }
     }
+
+    // MARK: Flights
+
+    private func flightFeature(id: Any = 7, departure: Any = "2026-06-01T10:00:00Z", arrival: Any = "2026-06-01T14:30:00.000Z",
+                               geometry: Any = ["type": "LineString", "coordinates": [[10, 20], [30, 40]]]) -> [String: Any] {
+        ["type": "Feature", "geometry": geometry,
+         "properties": ["id": id, "from_code": "AAA", "to_code": "BBB", "from_name": "Alpha Field", "to_name": "Beta Field",
+                        "airline_name": "Example Air", "flight_number": "EX 1", "flight_date": "2026-06-01",
+                        "departure_time": departure, "arrival_time": arrival, "seat": "1A", "seat_class": "economy",
+                        "distance_km": 1_234]]
+    }
+
+    private func flightCollection(_ features: [[String: Any]]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["type": "FeatureCollection", "features": features])
+    }
+
+    private func flight(id: Int64 = 7, start: Double, end: Double, from: String? = "AAA", to: String? = "BBB",
+                        lines: [[DawarichFlight.Coordinate]] = [[.init(latitude: 20, longitude: 10), .init(latitude: 40, longitude: 30)]])
+        -> DawarichFlight {
+        .init(id: id, fromCode: from, toCode: to, fromName: "Alpha Field", toName: "Beta Field", airline: "Example Air",
+              number: "EX 1", departure: day.addingTimeInterval(start), arrival: day.addingTimeInterval(end), lines: lines)
+    }
+
+    func testFlightsDecodeLinesMaskedPartsDateOnlyFlightsAndSkipMalformedFeatures() throws {
+        let masked: [String: Any] = ["type": "MultiLineString",
+                                     "coordinates": [[[10, 20], [11, 21], [12, 22]], [[13, 23]], [[14, 24], ["x", 25]], [[15, 25], [16, 26]]]]
+        let data = try flightCollection([
+            flightFeature(id: 9, departure: "2026-06-02T08:00:00Z", arrival: "2026-06-02T09:00:00Z", geometry: masked),
+            flightFeature(),
+            flightFeature(id: "8", departure: NSNull(), arrival: NSNull()),
+            flightFeature(id: 10, departure: "2026-06-01T11:00:00Z", geometry: ["type": "LineString", "coordinates": [[200, 20], [30, 40]]]),
+            flightFeature(id: 11, departure: "2026-06-01T12:00:00Z", geometry: NSNull()),
+            flightFeature(id: NSNull()),
+            flightFeature(id: true),
+            ["type": "Feature"]
+        ])
+        let flights = try DawarichFlightDecoder.flights(data)
+        XCTAssertEqual(flights.map(\.id), [7, 10, 11, 9, 8], "Ordered by departure, date-only flights last")
+        let first = try XCTUnwrap(flights.first)
+        XCTAssertEqual(first.lines, [[.init(latitude: 20, longitude: 10), .init(latitude: 40, longitude: 30)]])
+        XCTAssertEqual(first.window, DateInterval(start: day.addingTimeInterval(36_000), end: day.addingTimeInterval(52_200)))
+        XCTAssertEqual(first.route, "AAA → BBB")
+        XCTAssertEqual(first.accessibility, "Flight EX 1 from Alpha Field to Beta Field")
+        XCTAssertEqual(flights.first { $0.id == 9 }?.lines.map(\.count), [3, 2], "Masked parts keep only whole lines")
+        XCTAssertEqual(flights.first { $0.id == 10 }?.lines, [], "An out-of-range coordinate voids its line")
+        XCTAssertEqual(flights.first { $0.id == 11 }?.lines, [])
+        let dateOnly = try XCTUnwrap(flights.first { $0.id == 8 })
+        XCTAssertNil(dateOnly.departure)
+        XCTAssertNil(dateOnly.window)
+        let encoded = try JSONEncoder().encode(flights)
+        XCTAssertEqual(try JSONDecoder().decode([DawarichFlight].self, from: encoded), flights)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("economy"), "Seats are not kept")
+        for invalid in [Data("[]".utf8), Data("{\"type\":\"Feature\"}".utf8), Data("not json".utf8),
+                        try JSONSerialization.data(withJSONObject: ["type": "FeatureCollection"])] {
+            XCTAssertThrowsError(try DawarichFlightDecoder.flights(invalid))
+        }
+        XCTAssertEqual(try DawarichFlightDecoder.flights(try flightCollection([])), [])
+        XCTAssertNil(flight(start: 3_600, end: 3_600).window)
+        XCTAssertNil(flight(start: 0, end: 3 * 86_400).window)
+        XCTAssertEqual(flight(start: 0, end: 60, from: nil, to: nil).route, "Alpha Field → Beta Field")
+    }
+
+    func testFlightsReadIsOneMaskedGETAndUnsupportedServersAreUnavailable() async throws {
+        let body = try JSONSerialization.jsonObject(with: try flightCollection([flightFeature()]))
+        StopNamesProtocol.handler = { mock in
+            XCTAssertEqual(mock.request.httpMethod, "GET")
+            XCTAssertEqual(mock.request.url?.path, "/prefix/api/v1/flights")
+            XCTAssertEqual(mock.request.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-key")
+            XCTAssertEqual(mock.query["mask_privacy_zones"], "true")
+            XCTAssertNil(mock.query["start_at"])
+            mock.respond(object: body)
+        }
+        let flights = try await client().flights()
+        XCTAssertEqual(flights.map(\.id), [7])
+        for status in [404, 405, 410] {
+            StopNamesProtocol.handler = { $0.respond(status: status, object: [:]) }
+            do { _ = try await client().flights(); XCTFail("Expected unavailable") }
+            catch { XCTAssertEqual(error as? DawarichHistoryError, .unavailable) }
+        }
+    }
+
+    func testFlightCacheRoundTripsOutlivesVisitEvictionAndClearsWithSource() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let identity = String(repeating: "a", count: 64)
+        let flights = [flight(start: 0, end: 3_600), flight(id: 8, start: 7_200, end: 9_000, lines: [])]
+        var cache: ServerHistoryCache? = .init(directoryURL: directory, maximumPointDays: 1)
+        try await cache!.selectSource(identity)
+        try await cache!.storeFlights(flights)
+        for offset in 0..<3 { try await cache!.storeStopVisits([], on: day.addingTimeInterval(Double(offset) * 86_400)) }
+        cache = nil
+        let reopened = ServerHistoryCache(directoryURL: directory, maximumPointDays: 1)
+        try await reopened.selectSource(identity)
+        let saved = try await reopened.flights()
+        XCTAssertEqual(saved, flights)
+        let evicted = try await reopened.stopVisits(on: day)
+        XCTAssertNil(evicted, "Visit days still evict around the exempt flights")
+        try await reopened.selectSource(String(repeating: "b", count: 64))
+        let switched = try await reopened.flights()
+        XCTAssertTrue(switched.isEmpty)
+        try await reopened.storeFlights(flights)
+        try await reopened.clear()
+        let bytes = try await reopened.storageBytes()
+        XCTAssertEqual(bytes, 0)
+    }
+
+    @MainActor func testRefreshPublishesTimedFlightsCachesThemAndUnsupportedServersHaveNone() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = ServerHistoryCache(directoryURL: directory)
+        let identity = String(repeating: "a", count: 64)
+        let names = ServerHistoryNames(cache: cache)
+        let body = try JSONSerialization.jsonObject(with: try flightCollection([
+            flightFeature(), flightFeature(id: 8, departure: NSNull(), arrival: NSNull())
+        ]))
+        let reads = StopNameCounter()
+        StopNamesProtocol.handler = { mock in
+            switch mock.request.url?.lastPathComponent {
+            case "places": mock.respond(pages: 0, object: [])
+            case "flights": reads.increment(); mock.respond(object: body)
+            default: XCTFail("Unexpected endpoint"); mock.respond(status: 404, object: [])
+            }
+        }
+        let loaded = expectation(description: "Flights publish with the names")
+        names.changed = { if !names.snapshot.flights.isEmpty { names.changed = nil; loaded.fulfill() } }
+        names.configure(client: try client(), identity: identity, calendar: calendar, after: nil)
+        await fulfillment(of: [loaded], timeout: 2)
+        XCTAssertEqual(names.snapshot.flights.map(\.id), [7], "Date-only flights stay out of stage one")
+        XCTAssertEqual(reads.value, 1)
+        let cached = try await cache.flights()
+        XCTAssertEqual(cached.map(\.id), [7, 8])
+        for task in names.reset() { await task.value }
+        StopNamesProtocol.handler = { _ in XCTFail("Cache-only reads cannot start network requests") }
+        let offline = expectation(description: "Cached flights restored")
+        names.changed = { if !names.snapshot.flights.isEmpty { names.changed = nil; offline.fulfill() } }
+        names.configure(client: nil, identity: identity, calendar: calendar, after: nil)
+        await fulfillment(of: [offline], timeout: 2)
+        XCTAssertEqual(names.snapshot.flights.map(\.id), [7])
+        for task in names.reset() { await task.value }
+        let unsupported = StopNameCounter()
+        StopNamesProtocol.handler = { mock in
+            switch mock.request.url?.lastPathComponent {
+            case "places": mock.respond(pages: 0, object: [])
+            case "flights": unsupported.increment(); mock.respond(status: 404, object: [:])
+            default: XCTFail("Unexpected endpoint"); mock.respond(status: 404, object: [])
+            }
+        }
+        let emptied = expectation(description: "An unsupported server clears its flights")
+        names.changed = {
+            if unsupported.value > 0, names.snapshot.flights.isEmpty { names.changed = nil; emptied.fulfill() }
+        }
+        names.configure(client: try client(), identity: identity, calendar: calendar, after: nil)
+        await fulfillment(of: [emptied], timeout: 2)
+        let remaining = try await cache.flights()
+        XCTAssertTrue(remaining.isEmpty)
+        for task in names.reset() { await task.value }
+        try await cache.clear()
+    }
+
+    func testFlightsExplainSilencesTheyCoverOnTheRulerAndLeaveOthersAsNoData() {
+        // Fixes every minute, then silences: 7 h over the flight with gate fixes, 2 h with no flight, and 5 days
+        // in which a 1 h flight is only a small part.
+        let base = day
+        var times: [Double] = (0...10).map { Double($0) * 60 }
+        times += (0...5).map { 7 * 3_600 + Double($0) * 60 }
+        times += (0...5).map { 9.5 * 3_600 + Double($0) * 60 }
+        times += [5 * 86_400 + 10 * 3_600, 5 * 86_400 + 10 * 3_600 + 60]
+        let points: [RecordedLocation] = times.enumerated().map { item in
+            RecordedLocation(id: Int64(item.offset + 1), timestamp: base.addingTimeInterval(item.element),
+                             latitude: 40 + Double(item.offset) * 0.01, longitude: -73)
+        }
+        let flights = [flight(start: 1_800, end: 6 * 3_600), flight(id: 9, start: 2 * 86_400, end: 2 * 86_400 + 3_600)]
+        let landmarks = HistoryLandmarks(points: points, timeline: ReplayTimeline(points: points), places: [],
+                                         calendar: calendar, stopNames: .init(flights: flights))
+        XCTAssertEqual(landmarks.gaps.count, 3)
+        XCTAssertEqual(landmarks.gaps[0].flight?.id, 7, "Gate fixes within an hour of the flight still belong to it")
+        XCTAssertEqual(landmarks.gaps[0].label, "AAA → BBB · 6h 50m")
+        XCTAssertEqual(landmarks.gaps[0].title, "Flight EX 1 from Alpha Field to Beta Field, 6h 50m")
+        XCTAssertNil(landmarks.gaps[1].flight)
+        XCTAssertEqual(landmarks.gaps[1].label, "No data · 2h 25m")
+        XCTAssertNil(landmarks.gaps[2].flight, "A short flight inside a long silence does not explain it")
+        XCTAssertEqual(landmarks.flightGap(containing: Double(landmarks.gaps[0].index) - 0.5)?.flight?.id, 7)
+        XCTAssertNil(landmarks.flightGap(containing: Double(landmarks.gaps[1].index) - 0.5))
+        XCTAssertNil(landmarks.flightGap(containing: 3))
+        let cells = Dictionary(uniqueKeysWithValues: landmarks.dayCells.map { ($0.day, $0.hasGap) })
+        XCTAssertEqual(cells[base], true, "The day also holds an unexplained silence")
+        let unexplained = HistoryLandmarks(points: points, timeline: ReplayTimeline(points: points), places: [], calendar: calendar)
+        XCTAssertTrue(unexplained.gaps.allSatisfy { $0.flight == nil })
+        let onlyFlight = Array(points.prefix(17))
+        let flown = HistoryLandmarks(points: onlyFlight, timeline: ReplayTimeline(points: onlyFlight), places: [],
+                                     calendar: calendar, stopNames: .init(flights: flights))
+        let flownIDs: [Int64?] = flown.gaps.map { $0.flight?.id }
+        XCTAssertEqual(flownIDs, [7])
+        XCTAssertEqual(flown.dayCells.first?.hasGap, false, "A day whose only silence is a flight is not marked red")
+    }
+
+    func testFlightMatcherNeedsMostOfTheGapOrTheGapInsideThePaddedFlight() {
+        let dateOnly = DawarichFlight(id: 11, fromCode: "AAA", toCode: "BBB", fromName: nil, toName: nil, airline: nil,
+                                      number: nil, departure: nil, arrival: nil, lines: [])
+        let matcher = HistoryFlightMatcher([flight(start: 3_600, end: 7_200), flight(id: 8, start: 7_200, end: 8_000),
+                                            flight(id: 10, start: 20_000, end: 40_000), dateOnly])
+        func match(_ start: Double, _ end: Double) -> Int64? {
+            matcher.flight(from: day.addingTimeInterval(start), to: day.addingTimeInterval(end))?.id
+        }
+        XCTAssertEqual(match(0, 10_800), 7, "Padded an hour on each side")
+        XCTAssertEqual(match(3_000, 9_000), 7, "The longest overlap wins")
+        XCTAssertNil(match(-3_600, 3_600), "Touching is not overlapping")
+        XCTAssertEqual(match(10_000, 41_000), 10, "Covering most of the gap is enough outside the padding")
+        XCTAssertNil(match(0, 41_000), "Covering under half of the gap is not")
+        XCTAssertNil(match(-20_000, 4_000))
+        XCTAssertNil(match(9_000, 15_000))
+        XCTAssertTrue(HistoryFlightMatcher([dateOnly]).isEmpty)
+        // The route jumps across silences a flight explains, and only those.
+        let times = [0, 600, 3_000, 9_000, 9_300, 15_000, 21_000, 39_000].map { day.addingTimeInterval(Double($0)) }
+        XCTAssertEqual(matcher.breaks(times), IndexSet([3, 7]))
+        XCTAssertEqual(HistoryFlightMatcher([dateOnly]).breaks(times), IndexSet())
+    }
+
+    func testDownloadedServerDaysShowOnlyFlightSilencesAndMissingDaysNone() {
+        let previous = day.addingTimeInterval(-86_400)
+        var offsets: [Double] = (0...10).map { Double($0) * 60 }
+        offsets += (0...5).map { 7 * 3_600 + Double($0) * 60 }
+        offsets += (0...5).map { 9.5 * 3_600 + Double($0) * 60 }
+        let server: [RecordedLocation] = offsets.enumerated().map { item in
+            RecordedLocation(id: -Int64(item.offset + 1), timestamp: day.addingTimeInterval(item.element),
+                             latitude: 40 + Double(item.offset) * 0.01, longitude: -73)
+        }
+        let snapshot = ServerHistorySnapshot(firstDay: previous, days: [.init(day: day, pointCount: server.count)],
+                                             points: [day: server.map { .init(location: $0) }], calendar: calendar)
+        let ruler = ServerHistoryRuler(points: server, phoneStart: day.addingTimeInterval(86_400), snapshot: snapshot,
+                                       now: day.addingTimeInterval(86_400))
+        let flights = [flight(start: 1_800, end: 6 * 3_600), flight(id: 8, start: -86_000, end: -1_000)]
+        let landmarks = HistoryLandmarks(points: server, timeline: ReplayTimeline(points: server), places: [], calendar: calendar,
+                                         ruler: ruler, stopNames: .init(flights: flights))
+        let ids: [Int64?] = landmarks.gaps.map { $0.flight?.id }
+        XCTAssertEqual(ids, [7], "Neither the unexplained silence nor the missing day shows")
+        let expected: Int = ruler.sourcePositions[11]
+        XCTAssertEqual(landmarks.gaps.first?.index, expected)
+        let plain = HistoryLandmarks(points: server, timeline: ReplayTimeline(points: server), places: [], calendar: calendar,
+                                     ruler: ruler)
+        XCTAssertTrue(plain.gaps.isEmpty)
+    }
+
 
     @MainActor func testNamesPublishAfterGestureWithoutMovingNeedleOrReplacingGeometryAndAxis() async throws {
         let points = points(), end = day.addingTimeInterval(700)

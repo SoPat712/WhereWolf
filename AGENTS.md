@@ -698,6 +698,19 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   filter; lookback is capped at 31 days, with longer visits using visible timeline metadata. Names share the protected
   history cache (90 visit days), source invalidation and Clear. Landmark-only publication preserves axis, needle and
   geometry after interaction/playback; no visit/place writes reach the server.
+  Flights (Dawarich 1.25+, `GET /api/v1/flights`, masked) are read whole once per refresh after places, through the
+  same client; 404/405/410 means no flights. `ServerHistoryCache` keeps the decoded list (no seats) under `flights`,
+  exempt from eviction like places, and `DawarichStopNames.flights` publishes only flights with both times; date-only
+  flights wait. A silence of Coverage's gap is a flight's when the flight covers more than half of it or the gap lies
+  within the flight padded by an hour each side (`HistoryFlightMatcher`): the ruler draws it blue with an airplane and
+  "AAA → BBB · 19h", the shelf dashes it blue, VoiceOver names the flight and a day whose only silences are flights is
+  not red. Before the phone's history only such flight silences between two downloaded fixes show. The map draws each
+  flight whose window meets the replay route's span and the shelf's interval as its own overlay beneath the route:
+  `MKGeodesicPolyline` between two airports, `MKPolyline` through a recorded track, dashed 6/5 blue at 2.5 points.
+  A flight's silence joins the route's breaks, with windows still to load: the route, playback and scrub smoothing
+  jump across it, since a straight line through the air crossed the arc. Fixes inside a flight stay on the route,
+  playback does not follow the arc and camera fits ignore it. `-WhereWolfHistoryPreviewFlight` adds an invented day
+  trip by air to the `dawarich` preview.
 - **Insights**: Dawarich's Insights page built from this app's parts. The surfaces and data colors are
   Dawarich's own theme tokens (`InsightsPalette`: its `dawarich` and `dawarich-dark` page, card and line
   neutrals, blue primary, teal for a gain, its twelve month colors and fourteen country colors, the deeper
