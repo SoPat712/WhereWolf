@@ -373,6 +373,7 @@ struct WhereWolfRootView: View {
                                 replayServerDays: mapTab == 0 ? history.serverRouteDays : [],
                                 replayNeedleTime: mapTab == 0 ? history.rulerTime : nil,
                                 replayHistoryInterval: mapTab == 0 ? history.mapHistoryInterval : nil,
+                                replayFlights: mapTab == 0 ? history.flights : [],
                                 replayPublicationRevision: history.serverPublicationRevision,
                                 replayCameraIntent: history.cameraIntentRevision,
                                 replaySecondsPerBar: mapTab == 0 ? history.rulerSecondsPerBar : nil,

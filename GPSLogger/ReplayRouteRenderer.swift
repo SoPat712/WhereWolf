@@ -575,6 +575,7 @@ enum ReplayRouteStyle {
     static let futureColor = UIColor.systemTeal.withAlphaComponent(0.55)
     // Wider than blue so an opened trip covers its own blue and dots completely.
     static let highlightWidth: CGFloat = 4
+    static let flightDash: [NSNumber] = [6, 5]
 }
 
 // A day gets one entrance, even when its track is later replaced by full points or a new zoom bucket.
@@ -753,17 +754,21 @@ final class ReplayRoutePresentation {
         var addedDots: [MKOverlay] = []
         var removedDots: [MKOverlay] = []
         var addedHighlight: [MKOverlay] = []
+        // Flight arcs sit beneath every route line; their removals travel in `removed`.
+        var addedFlights: [MKOverlay] = []
         // An opened trip's red, already on the map, that new blue must stay beneath.
         var ceiling: MKOverlay?
 
         var isEmpty: Bool {
             added.isEmpty && removed.isEmpty && addedDots.isEmpty && removedDots.isEmpty && addedHighlight.isEmpty
+                && addedFlights.isEmpty
         }
 
         mutating func append(_ other: Self) {
             added += other.added; removed += other.removed
             addedDots += other.addedDots; removedDots += other.removedDots
             addedHighlight += other.addedHighlight
+            addedFlights += other.addedFlights
             ceiling = other.ceiling ?? ceiling
         }
 
@@ -771,8 +776,8 @@ final class ReplayRoutePresentation {
             // Remove obsolete colors before installing their replacements. Dots stay below blue, blue below red.
             let gone = removed + removedDots
             if !gone.isEmpty { map.removeOverlays(gone) }
-            let tile = addedDots.isEmpty ? nil : map.overlays.first(where: { $0 is MKTileOverlay })
-            for line in addedDots {
+            let tile = addedDots.isEmpty && addedFlights.isEmpty ? nil : map.overlays.first(where: { $0 is MKTileOverlay })
+            for line in addedFlights + addedDots {
                 if let tile { map.insertOverlay(line, above: tile) }
                 else { map.insertOverlay(line, at: 0, level: .aboveRoads) }
             }
@@ -1306,6 +1311,11 @@ final class ReplayRouteDisplay {
     private var historyDates: [Date] = []
     private var historyBounds: Range<Int>?
     private var unmarked = false
+    private var flights: [DawarichFlight] = []
+    private var flightSpan: ClosedRange<Date>?
+    private var flightLines: [Int64: (flight: DawarichFlight, lines: [MKPolyline])] = [:]
+    private var flightIDs = Set<ObjectIdentifier>()
+    private(set) var flightOverlays: [MKOverlay] = []
 
     init(_ fine: ReplayRoutePresentation) {
         self.fine = fine
@@ -1317,7 +1327,9 @@ final class ReplayRouteDisplay {
     var isSimplified: Bool { current.geometry != nil }
     var isSwitching: Bool { incoming != nil }
     var wantsSimplified: Bool { (incoming ?? current).geometry != nil }
-    var overlays: [MKOverlay] { current.presentation.overlays + (incoming?.presentation.overlays ?? []) + fine.highlightOverlays }
+    var overlays: [MKOverlay] {
+        current.presentation.overlays + (incoming?.presentation.overlays ?? []) + fine.highlightOverlays + flightOverlays
+    }
     var nextCoverageDeadline: TimeInterval? {
         [current.presentation.nextCoverageDeadline, incoming?.presentation.nextCoverageDeadline,
          fine.nextCoverageDeadline].compactMap { $0 }.min()
@@ -1355,8 +1367,51 @@ final class ReplayRouteDisplay {
             variant.historyHidden = hiddenOutsideHistory(variant)
             change.append(applyMasks(to: variant, now: now))
         }
-        return sharing(change, before: before)
+        change = sharing(change, before: before)
+        change.append(reconcileFlights())
+        return change
     }
+
+    // Flights are timed, not indexed: an arc shows while its window meets the loaded route's span and the shelf's
+    // interval. Replay playback still follows the recorded fixes; an arc is only drawn.
+    func setFlights(_ flights: [DawarichFlight], span: ClosedRange<Date>?) -> ReplayRoutePresentation.OverlayChange {
+        guard flights != self.flights || span != flightSpan else { return .init() }
+        self.flights = flights
+        flightSpan = span
+        return reconcileFlights()
+    }
+
+    private func reconcileFlights() -> ReplayRoutePresentation.OverlayChange {
+        let shown = flights.filter { flight in
+            guard let window = flight.window, let span = flightSpan,
+                  window.start <= span.upperBound, window.end >= span.lowerBound else { return false }
+            return historyInterval.map { window.start < $0.end && window.end > $0.start } ?? true
+        }
+        var lines: [Int64: (flight: DawarichFlight, lines: [MKPolyline])] = [:]
+        for flight in shown {
+            lines[flight.id] = flightLines[flight.id].flatMap { $0.flight == flight ? $0 : nil } ?? (flight, Self.arcs(flight))
+        }
+        let overlays: [MKOverlay] = shown.flatMap { lines[$0.id]?.lines ?? [] }
+        let next = Set(overlays.map(ObjectIdentifier.init))
+        var change = ReplayRoutePresentation.OverlayChange()
+        change.removed = flightOverlays.filter { !next.contains(ObjectIdentifier($0)) }
+        change.addedFlights = overlays.filter { !flightIDs.contains(ObjectIdentifier($0)) }
+        flightLines = lines
+        flightOverlays = overlays
+        flightIDs = next
+        return change
+    }
+
+    // Dawarich draws a flight between airports as a great circle; a recorded track keeps its points.
+    static func arcs(_ flight: DawarichFlight) -> [MKPolyline] {
+        flight.lines.map { line in
+            var coordinates = line.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+            return coordinates.count == 2 ? MKGeodesicPolyline(coordinates: &coordinates, count: 2)
+                : MKPolyline(coordinates: coordinates, count: coordinates.count)
+        }
+    }
+
+    func isFlight(_ overlay: MKOverlay) -> Bool { flightIDs.contains(ObjectIdentifier(overlay)) }
 
     func visibleHighlight(_ range: ClosedRange<Int>) -> ClosedRange<Int>? {
         guard let bounds = historyBounds else { return range }
@@ -1547,6 +1602,15 @@ final class ReplayRouteDisplay {
     }
 
     func renderer(for overlay: MKOverlay) -> MKOverlayPathRenderer? {
+        if isFlight(overlay), let line = overlay as? MKPolyline {
+            let renderer = MKPolylineRenderer(polyline: line)
+            renderer.lineWidth = ReplayRouteStyle.pastWidth
+            renderer.strokeColor = .systemBlue
+            renderer.lineDashPattern = ReplayRouteStyle.flightDash
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            return renderer
+        }
         if current === original, incoming == nil { return fine.contains(overlay) ? fine.renderer(for: overlay) : nil }
         if fine.highlightOverlays.contains(where: { $0 === overlay }) { return fine.renderer(for: overlay) }
         for variant in [current, incoming].compactMap({ $0 }) where variant.presentation.contains(overlay) {

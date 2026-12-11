@@ -1412,6 +1412,72 @@ final class ReplayRouteRendererTests: XCTestCase {
         }
     }
 
+    func testFlightArcsFollowTheLoadedSpanAndShelfIntervalBeneathTheRoute() throws {
+        let base = Date(timeIntervalSince1970: 1_780_000_000)
+        let values = (0..<10).map { CLLocationCoordinate2D(latitude: 40, longitude: -73 + Double($0) * 0.01) }
+        let dates = (0..<10).map { base.addingTimeInterval(Double($0) * 3_600) }
+        let fine = ReplayRoutePresentation(coordinates: values, position: 4.5)
+        let display = ReplayRouteDisplay(fine)
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))
+        map.addOverlays(fine.overlays, level: .aboveRoads)
+        // Without a marker the whole route is native blue, so the arcs' order beneath it can be read.
+        display.setUnmarked(true).apply(to: map)
+        XCTAssertFalse(map.overlays.isEmpty)
+        func point(_ latitude: Double, _ longitude: Double) -> DawarichFlight.Coordinate { .init(latitude: latitude, longitude: longitude) }
+        func flight(_ id: Int64, _ start: Double?, _ end: Double?, _ lines: [[DawarichFlight.Coordinate]]) -> DawarichFlight {
+            .init(id: id, fromCode: "AAA", toCode: "BBB", fromName: nil, toName: nil, airline: nil, number: nil,
+                  departure: start.map { base.addingTimeInterval($0) }, arrival: end.map { base.addingTimeInterval($0) }, lines: lines)
+        }
+        let airports = flight(1, 3_600, 7_200, [[point(20, 10), point(40, 30)]])
+        let track = flight(2, 5 * 3_600, 6 * 3_600, [[point(20, 10), point(25, 15), point(30, 20)], [point(31, 21), point(32, 22)]])
+        let later = flight(3, 20 * 3_600, 21 * 3_600, [[point(20, 10), point(40, 30)]])
+        let dateOnly = flight(4, nil, nil, [[point(20, 10), point(40, 30)]])
+        let span = dates[0]...dates[9]
+        let installed = display.setFlights([airports, track, later, dateOnly], span: span)
+        XCTAssertEqual(installed.addedFlights.count, 3, "Only timed flights inside the loaded span")
+        XCTAssertTrue(installed.added.isEmpty && installed.removed.isEmpty && installed.addedDots.isEmpty)
+        XCTAssertTrue(installed.addedFlights[0] is MKGeodesicPolyline, "Airports join along a great circle")
+        XCTAssertFalse(installed.addedFlights[1] is MKGeodesicPolyline, "A recorded track keeps its points")
+        XCTAssertEqual((installed.addedFlights[1] as? MKPolyline)?.pointCount, 3)
+        XCTAssertTrue(installed.addedFlights[2] is MKGeodesicPolyline)
+        XCTAssertEqual(display.flightOverlays.count, 3)
+        XCTAssertTrue(display.overlays.contains { $0 === installed.addedFlights[0] })
+        installed.apply(to: map)
+        let drawn = map.overlays(in: .aboveRoads)
+        let lastFlight = drawn.lastIndex { display.isFlight($0) } ?? .max
+        let firstRoute = drawn.firstIndex { !display.isFlight($0) && !fine.isDots($0) } ?? -1
+        XCTAssertLessThan(lastFlight, firstRoute, "Arcs stay beneath the blue route")
+        let renderer = try XCTUnwrap(display.renderer(for: installed.addedFlights[0]))
+        XCTAssertTrue(type(of: renderer) == MKPolylineRenderer.self)
+        XCTAssertFalse(renderer.shouldRasterize)
+        XCTAssertEqual(renderer.lineWidth, 2.5)
+        XCTAssertEqual(renderer.strokeColor, .systemBlue)
+        XCTAssertEqual(renderer.lineDashPattern, [6, 5])
+        XCTAssertEqual(renderer.lineCap, .round)
+        XCTAssertTrue(display.setFlights([airports, track, later, dateOnly], span: span).isEmpty)
+        let arc = installed.addedFlights[0]
+        let masked = display.setHistoryInterval(DateInterval(start: dates[4], end: dates[8]), dates: dates, source: ObjectIdentifier(fine))
+        XCTAssertTrue(masked.removed.contains { $0 === arc }, "The shelf's interval hides arcs outside it")
+        XCTAssertTrue(masked.addedFlights.isEmpty)
+        XCTAssertEqual(display.flightOverlays.count, 2)
+        XCTAssertTrue(display.flightOverlays.allSatisfy { overlay in installed.addedFlights.contains { $0 === overlay } },
+                      "Arcs still shown keep their overlays")
+        masked.apply(to: map)
+        XCTAssertNil(display.renderer(for: arc))
+        let cleared = display.setHistoryInterval(nil, dates: dates, source: ObjectIdentifier(fine))
+        XCTAssertEqual(cleared.addedFlights.count, 1)
+        cleared.apply(to: map)
+        let extended = display.setFlights([airports, track, later, dateOnly], span: dates[0]...base.addingTimeInterval(22 * 3_600))
+        XCTAssertEqual(extended.addedFlights.count, 1)
+        extended.apply(to: map)
+        let gone = display.setFlights([], span: span)
+        XCTAssertEqual(gone.removed.count, 4)
+        gone.apply(to: map)
+        XCTAssertTrue(display.flightOverlays.isEmpty)
+        XCTAssertFalse(map.overlays.contains { overlay in gone.removed.contains { $0 === overlay } })
+        XCTAssertEqual(fine.fullRoute.pointCount, 10, "Flights never touch the recorded route")
+    }
+
     func testSectionChangesNeverLeakOverlaysAndRealMapKeepsDotsBeneathBlue() {
         let route = ReplayRoutePresentation(coordinates: coordinates(count: 5_000))
         let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 400, height: 400))

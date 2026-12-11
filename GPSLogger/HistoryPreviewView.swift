@@ -62,6 +62,7 @@ struct HistoryPreviewView: View {
                 replayPosition: history.mapPose?.position ?? 0, replayAccuracy: history.mapAccuracy,
                 replayDayTracks: history.replayDayTracks, replayServerDays: history.serverRouteDays,
                 replayNeedleTime: history.rulerTime, replayHistoryInterval: history.mapHistoryInterval,
+                replayFlights: history.flights,
                 replayPublicationRevision: history.serverPublicationRevision,
                 replayCameraIntent: history.cameraIntentRevision, replaySecondsPerBar: history.rulerSecondsPerBar,
                 replayFrame: history.replayFrame, replayActive: true, replayFollowing: scrubTour || shelfTour,
@@ -153,7 +154,9 @@ struct HistoryPreviewView: View {
         guard let index = arguments.firstIndex(of: "-WhereWolfHistoryPreviewFit"), arguments.indices.contains(index + 1),
               let frame = HistoryRulerFrame.allCases.first(where: { $0.rawValue.lowercased() == arguments[index + 1] }) else { return }
         let history = session.history, calendar = session.fixture.calendar
-        let day = calendar.date(byAdding: .day, value: session.configuration.source == .dawarich ? -8 : -3, to: session.fixture.now)!
+        // The flight preview's trip is three days back, its first flight landing in the afternoon.
+        let back = session.configuration.source == .dawarich && !session.configuration.flight ? -8 : -3
+        let day = calendar.date(byAdding: .day, value: back, to: session.fixture.now)!
         history.scrub(to: calendar.date(bySettingHour: 14, minute: 30, second: 0, of: day)!)
         history.setRulerStep(1)
         func findRuler(_ view: UIView) -> HistoryRulerContainer? {

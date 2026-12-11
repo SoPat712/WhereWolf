@@ -310,7 +310,56 @@ struct HistoryStop: Identifiable, Equatable {
 struct HistoryGap: Equatable {
     let index: Int
     let duration: TimeInterval
-    var label: String { "No data · \(ReplayActivity.format(duration))" }
+    // A recorded flight that explains the silence: the phone was in the air, not losing data.
+    var flight: DawarichFlight? = nil
+    var label: String { "\(flight?.route ?? "No data") · \(ReplayActivity.format(duration))" }
+    var title: String { flight.map { "\($0.accessibility), \(ReplayActivity.format(duration))" } ?? label }
+}
+
+// Built once with the landmarks. A gap is a flight's when the flight covers most of it, or when the gap lies
+// within the flight padded by an hour each side, since phones often log a few fixes at the gate.
+struct HistoryFlightMatcher {
+    static let padding: TimeInterval = 3_600
+    private let flights: [(flight: DawarichFlight, window: DateInterval)]
+    private let latestEnds: [Date]
+
+    init(_ flights: [DawarichFlight]) {
+        self.flights = flights.compactMap { flight in flight.window.map { (flight, $0) } }
+            .sorted { ($0.window.start, $0.flight.id) < ($1.window.start, $1.flight.id) }
+        var end = Date.distantPast
+        latestEnds = self.flights.map { end = max(end, $0.window.end); return end }
+    }
+
+    var isEmpty: Bool { flights.isEmpty }
+
+    // The edges a flight explains. The route and playback jump across them: a line through the air would cross
+    // the flight's arc, straight where the arc curves.
+    func breaks(_ timestamps: [Date]) -> IndexSet {
+        guard !isEmpty else { return [] }
+        var result = IndexSet()
+        for index in timestamps.indices.dropFirst()
+        where timestamps[index].timeIntervalSince(timestamps[index - 1]) >= CoverageReport.gapThreshold
+            && flight(from: timestamps[index - 1], to: timestamps[index]) != nil {
+            result.insert(index)
+        }
+        return result
+    }
+
+    func flight(from start: Date, to end: Date) -> DawarichFlight? {
+        guard end > start, !flights.isEmpty else { return nil }
+        let first = HistoryLandmarks.lowerBound(latestEnds.count) { latestEnds[$0] > start.addingTimeInterval(-Self.padding) }
+        let last = HistoryLandmarks.lowerBound(flights.count) { flights[$0].window.start >= end.addingTimeInterval(Self.padding) }
+        guard first < last else { return nil }
+        let duration = end.timeIntervalSince(start)
+        var best: (flight: DawarichFlight, overlap: TimeInterval)?
+        for (flight, window) in flights[first..<last] {
+            let overlap = max(0, min(end, window.end).timeIntervalSince(max(start, window.start)))
+            let inside = window.start.addingTimeInterval(-Self.padding) <= start && end <= window.end.addingTimeInterval(Self.padding)
+            guard overlap > 0, inside || overlap * 2 > duration else { continue }
+            if best.map({ overlap > $0.overlap }) ?? true { best = (flight, overlap) }
+        }
+        return best?.flight
+    }
 }
 
 struct HistoryStopBoundary: Equatable {
@@ -509,14 +558,20 @@ final class HistoryLandmarks {
             [HistoryStopBoundary(index: stop.id, stop: stop, isArrival: true),
              HistoryStopBoundary(index: stop.end, stop: stop, isArrival: false)]
         }.sorted { $0.index == $1.index ? !$0.isArrival && $1.isArrival : $0.index < $1.index }
+        let flights = HistoryFlightMatcher(stopNames.flights)
         gaps = timestamps.indices.dropFirst().compactMap { index in
             let duration = timestamps[index].timeIntervalSince(timestamps[index - 1])
             guard duration >= CoverageReport.gapThreshold else { return nil }
-            if let ruler, timestamps[index - 1] < ruler.phoneStart { return nil }
+            let flight = flights.flight(from: timestamps[index - 1], to: timestamps[index])
+            // Downloaded server days show no silences, only a flight between two real fixes; missing windows read as loading.
+            if let ruler, timestamps[index - 1] < ruler.phoneStart {
+                guard flight != nil, ruler.loadingDay(at: Double(ruler.positions[index - 1])) == nil,
+                      ruler.loadingDay(at: Double(ruler.positions[index])) == nil else { return nil }
+            }
             let projected = ruler?.positions[index] ?? index
             let stop = Self.lowerBound(stops.count) { stops[$0].end >= projected }
             if stops.indices.contains(stop), stops[stop].id < projected { return nil }
-            return HistoryGap(index: projected, duration: duration)
+            return HistoryGap(index: projected, duration: duration, flight: flight)
         }
         let marks = Self.marks(timestamps: timestamps, calendar: calendar,
                                detailDays: ruler?.detailDays ?? timeDetailDays)
@@ -611,8 +666,9 @@ final class HistoryLandmarks {
                 if stops[stop].name != nil, !visited.contains(stops[stop].color) { visited.append(stops[stop].color) }
                 stop += 1
             }
-            let gapStart = lowerBound(gaps.count) { Double(gaps[$0].index) >= range.lowerBound }
-            let hasGap = gapStart < gaps.count && Double(gaps[gapStart].index - 1) <= range.upperBound
+            var gap = lowerBound(gaps.count) { Double(gaps[$0].index) >= range.lowerBound }
+            while gap < gaps.count, Double(gaps[gap].index - 1) <= range.upperBound, gaps[gap].flight != nil { gap += 1 }
+            let hasGap = gap < gaps.count && Double(gaps[gap].index - 1) <= range.upperBound
             let loading = loadingByDay[day]
             let measured: Double? = {
                 guard let a = distance(at: range.lowerBound), let b = distance(at: range.upperBound) else { return nil }
@@ -846,6 +902,12 @@ final class HistoryLandmarks {
         let first = Self.lowerBound(gaps.count) { Double(gaps[$0].index) >= range.lowerBound }
         let end = Self.lowerBound(gaps.count) { Double(gaps[$0].index - 1) > range.upperBound }
         return gaps[first..<max(first, end)]
+    }
+
+    func flightGap(containing position: Double) -> HistoryGap? {
+        let next = Self.lowerBound(gaps.count) { Double(gaps[$0].index) >= position }
+        guard gaps.indices.contains(next), Double(gaps[next].index - 1) <= position else { return nil }
+        return gaps[next].flight == nil ? nil : gaps[next]
     }
 
     func visibleStops(in range: ClosedRange<Double>) -> ArraySlice<HistoryStop> {

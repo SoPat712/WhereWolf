@@ -121,6 +121,10 @@ final class HistoryPlaybackModel {
     // The crumbs and shelf stay folded away at Live, leaving the plain ruler, until the ruler leaves it.
     private(set) var rulerChromeShown = false
     private(set) var mapHistoryInterval: DateInterval?
+    // Dawarich flights with departure and arrival times, drawn as dashed arcs over the replay route.
+    private(set) var flights: [DawarichFlight] = []
+    // Edges the route and playback jump across: server windows still to load, and flights.
+    @ObservationIgnored private var routeBreaks = IndexSet()
     // The trip opened from the Trip tab, highlighted on the map and ruler until returning to Live.
     private(set) var highlightedTrip: ClosedRange<Date>?
     // The photo opened from Insights, shown as a card on the Tracker map until Live, a trip or other navigation.
@@ -478,6 +482,7 @@ final class HistoryPlaybackModel {
         let changedSource = serverSnapshot.firstDay != nil || snapshot.firstDay != nil || serverRuler != nil
         serverSnapshot = snapshot
         serverSnapshotRevision &+= 1
+        if flights != snapshot.stopNames.flights { flights = snapshot.stopNames.flights }
         if consumerActive { requestPhoneStopNames() }
         guard changedSource, consumerActive else { completion?(); return }
         if snapshot.firstDay == nil { interruptRuler(); stopPlayback(); pendingPlay = false }
@@ -545,7 +550,9 @@ final class HistoryPlaybackModel {
             let detailDays = Set(merged.map { calendar.startOfDay(for: $0.timestamp) })
             let ruler = snapshot.firstDay.map { _ in ServerHistoryRuler(points: merged,
                 phoneStart: phone.first?.timestamp ?? cutoff, snapshot: snapshot, now: now) }
-            let timeline = ReplayTimeline(points: merged, breaks: ruler?.routeBreaks ?? [])
+            let breaks = (ruler?.routeBreaks ?? IndexSet())
+                .union(HistoryFlightMatcher(snapshot.stopNames.flights).breaks(merged.map(\.timestamp)))
+            let timeline = ReplayTimeline(points: merged, breaks: breaks)
             guard !operation.isCancelled else { return }
             let landmarks = HistoryLandmarks(points: merged, timeline: timeline, places: places,
                 calendar: calendar, locale: locale, timeDetailDays: snapshot.firstDay == nil ? nil : detailDays,
@@ -564,7 +571,7 @@ final class HistoryPlaybackModel {
             let payloads = Dictionary((server + queued).compactMap { point in point.payload.map { (point.location.id, $0) } },
                 uniquingKeysWith: { _, new in new })
             let result = ServerResult(points: merged, landmarks: landmarks, timeline: timeline,
-                geometry: ReplayRouteGeometry(points: merged, stays: timeline.stays, breaks: ruler?.routeBreaks ?? []),
+                geometry: ReplayRouteGeometry(points: merged, stays: timeline.stays, breaks: breaks),
                 liveGeometry: LiveRulerGeometry(points: merged), ruler: ruler,
                 rulerLandmarks: rulerLandmarks, payloads: payloads, summaries: summaries,
                 tracks: snapshot.firstDay == nil ? nil : ReplayDayTracks(segments: tracks, preferredDays: Set(tracks.keys)),
@@ -603,6 +610,7 @@ final class HistoryPlaybackModel {
         landmarkPointsRevision = pointsRevision
         timelineCache = (pointsRevision, points.count, result.timeline)
         routeCache = (pointsRevision, result.geometry)
+        routeBreaks = result.geometry.breaks
         liveRulerCache = (pointsRevision, result.liveGeometry)
         serverRulerPointsRevision = pointsRevision
         if result.stopNames != serverSnapshot.stopNames { rebuildStopNameLandmarks() }
@@ -667,7 +675,7 @@ final class HistoryPlaybackModel {
             guard first < end else { selectedIndex = nil; renderPose = nil; payload = nil; playbackTime = nil; return }
             position = min(Double(end - 1), max(Double(first), position))
         }
-        if serverRuler.routeBreaks.contains(Int(position) + 1) { position = floor(position) }
+        if routeBreaks.contains(Int(position) + 1) { position = floor(position) }
         showPlaybackPosition(index: Int(position), fraction: position - floor(position))
         rulerTime = time
     }
@@ -997,7 +1005,11 @@ final class HistoryPlaybackModel {
     func applyStopNames(_ names: DawarichStopNames, completion: (() -> Void)? = nil) {
         guard serverSnapshot.stopNames != names else { completion?(); return }
         serverSnapshot.stopNames = names
+        let flightsChanged = flights != names.flights
+        if flightsChanged { flights = names.flights }
         guard consumerActive else { needsLandmarkRebuild = true; completion?(); return }
+        // Flights also break the route and playback across them, which only the full projection builds.
+        if flightsChanged, serverSnapshot.firstDay != nil { applyServerHistory(serverSnapshot, completion: completion); return }
         rebuildStopNameLandmarks(completion: completion)
     }
 
@@ -1604,10 +1616,10 @@ final class HistoryPlaybackModel {
             stopScrubPresentation(sendFinal: false)
             return
         }
-        // Missing server geometry is a discontinuity, never a line to animate across.
+        // Missing server geometry and flights are discontinuities, never lines to animate across.
         let lower = Int(min(previous.position, pose.position)) + 1
         let upper = Int(ceil(max(previous.position, pose.position)))
-        if lower <= upper, serverRuler?.routeBreaks.intersects(integersIn: lower..<(upper + 1)) == true {
+        if lower <= upper, routeBreaks.intersects(integersIn: lower..<(upper + 1)) {
             stopScrubPresentation(sendFinal: false)
             return
         }
@@ -2696,6 +2708,10 @@ private final class HistoryRulerTicks: UIView {
         return width
     }
 
+    private lazy var flightSymbol = UIImage(systemName: "airplane",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))?
+        .withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
+
     private func symbol(for stop: HistoryStop) -> UIImage? {
         if let cached = symbols[stop.id] { return cached }
         let image = UIImage(systemName: stop.symbol,
@@ -2843,10 +2859,10 @@ private final class HistoryRulerTicks: UIView {
         for gap in visibleGaps where gap.index < pointCount {
             let left = x(at: gap.index - 1), right = x(at: gap.index)
             let width = max(4, right - left)
-            UIColor.systemRed.withAlphaComponent(0.22).setFill()
+            (gap.flight == nil ? UIColor.systemRed : .systemBlue).withAlphaComponent(0.22).setFill()
             let frame = CGRect(x: (left + right - width) / 2, y: top, width: width, height: height)
             UIBezierPath(roundedRect: frame, cornerRadius: 4).fill()
-            targets.append(.init(frame: frame, stretch: stretch((gap.index - 1)...gap.index, title: gap.label), priority: 3))
+            targets.append(.init(frame: frame, stretch: stretch((gap.index - 1)...gap.index, title: gap.title), priority: 3))
         }
         let baseline = Self.laneHeight + scale.bottom
         for bar in detents.bracket(at: scale.pointsPerTick).bars(in: window.barRange) {
@@ -2911,10 +2927,10 @@ private final class HistoryRulerTicks: UIView {
         for gap in visibleGaps where gap.index < pointCount {
             let left = x(at: gap.index - 1), right = x(at: gap.index)
             let width = max(3, right - left)
-            UIColor.systemRed.withAlphaComponent(0.25).setFill()
+            (gap.flight == nil ? UIColor.systemRed : .systemBlue).withAlphaComponent(0.25).setFill()
             let frame = CGRect(x: (left + right - width) / 2, y: middle - 12, width: width, height: 24)
             UIBezierPath(roundedRect: frame, cornerRadius: 2).fill()
-            targets.append(.init(frame: frame, stretch: stretch((gap.index - 1)...gap.index, title: gap.label), priority: 3))
+            targets.append(.init(frame: frame, stretch: stretch((gap.index - 1)...gap.index, title: gap.title), priority: 3))
         }
         let coarseDays = landmarks.isServerRuler && (interval ?? 0) * scale.pointsPerTick >= 86_400
         var previousRight = -CGFloat.infinity
@@ -3283,9 +3299,12 @@ private final class HistoryRulerTicks: UIView {
         }
         for gap in gaps where gap.index < pointCount {
             let center = (x(at: gap.index - 1) + x(at: gap.index)) / 2
-            let width = measure(gap.label)
-            add(gap.label, at: max(0, min(bounds.width - width, center - width / 2)), priority: .gap, color: .systemRed,
-                stretch: stretch((gap.index - 1)...gap.index, title: gap.label))
+            let symbol = gap.flight == nil ? nil : flightSymbol
+            let width = measure(gap.label) + (symbol == nil ? 0 : 14)
+            let start = max(0, min(bounds.width - width, center - width / 2))
+            add(gap.label, at: start, priority: .gap, symbol: symbol, symbolAt: start,
+                color: gap.flight == nil ? .systemRed : .systemBlue,
+                stretch: stretch((gap.index - 1)...gap.index, title: gap.title))
         }
         let loadingDays: ArraySlice<HistoryLoadingDay> = (interval ?? 0) * scale.pointsPerTick < 86_400
             ? landmarks.visibleLoadingDays(in: range) : []
@@ -3952,8 +3971,8 @@ private final class HistoryShelfPlate {
             if marks { drawMarks(spec) } else { drawBands(spec) }
         }
 
-        // The lane reads thick where you stayed, in the place's color, thin where you moved and dashed red
-        // where nothing was recorded.
+        // The lane reads thick where you stayed, in the place's color, thin where you moved, dashed blue where
+        // you flew and dashed red where nothing was recorded.
         private static let lane = (top: CGFloat(26), height: CGFloat(8))
 
         private typealias Band = HistoryShelfLane.Band
@@ -3969,7 +3988,7 @@ private final class HistoryShelfPlate {
                 UIColor.label.withAlphaComponent(spec.contrast == .high ? 0.5 : 0.25).setFill()
                 UIBezierPath(roundedRect: CGRect(x: left, y: lane.midY - 1, width: right - left, height: 2), cornerRadius: 1).fill()
             }
-            func noData(_ left: CGFloat, _ right: CGFloat) {
+            func noData(_ left: CGFloat, _ right: CGFloat, color: UIColor = .systemRed) {
                 let right = max(right, left + 4)
                 context.clear(CGRect(x: left, y: lane.midY - 1, width: right - left, height: 2))
                 let dashes = UIBezierPath()
@@ -3977,7 +3996,7 @@ private final class HistoryShelfPlate {
                 dashes.addLine(to: CGPoint(x: right, y: lane.midY))
                 dashes.lineWidth = 2
                 dashes.setLineDash([2, 2], count: 2, phase: 0)
-                UIColor.systemRed.setStroke()
+                color.setStroke()
                 dashes.stroke()
             }
             var bands: [Band] = []
@@ -3986,7 +4005,8 @@ private final class HistoryShelfPlate {
                 for gap in landmarks.gaps {
                     let end = landmarks.rulerTimestamp(at: gap.index), start = end.addingTimeInterval(-gap.duration)
                     guard end >= interval.start, start <= interval.end else { continue }
-                    noData(spec.x(at: max(interval.start, start)), spec.x(at: min(interval.end, end)))
+                    noData(spec.x(at: max(interval.start, start)), spec.x(at: min(interval.end, end)),
+                           color: gap.flight == nil ? .systemRed : .systemBlue)
                 }
                 let stops = landmarks.stops
                 var index = HistoryLandmarks.lowerBound(stops.count) { stops[$0].departure >= interval.start }
@@ -5617,7 +5637,9 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         let stop = position > 0 ? ticks.landmarks?.stop(containing: Double(ticks.tickCount) - position,
                                                        pointCount: configuration?.rulerPointCount) : nil
         let level = ticks.levels.current.map { ", \(Self.levelName($0))" } ?? ""
-        let value = currentValue + (stop.map { ", \($0.accessibility)" } ?? "")
+        let flight = position > 0 && stop == nil
+            ? ticks.landmarks?.flightGap(containing: Double(ticks.tickCount) - position) : nil
+        let value = currentValue + (stop.map { ", \($0.accessibility)" } ?? flight.map { ", \($0.title)" } ?? "")
         scrollView.accessibilityValue = "\(value), \(scaleLabel.accessibility)\(level)"
         scrollView.accessibilityHint = held
             ? "Drag sideways to scrub while holding, or pinch to change the scale. Release to stop."

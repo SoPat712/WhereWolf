@@ -265,6 +265,14 @@ actor ServerHistoryCache {
         try writeStopNames(places, key: "places")
     }
 
+    func flights() throws -> [DawarichFlight] {
+        try readStopNames(key: "flights", as: [DawarichFlight].self) ?? []
+    }
+
+    func storeFlights(_ flights: [DawarichFlight]) throws {
+        try writeStopNames(flights, key: "flights")
+    }
+
     func stopVisits(on day: Date) throws -> [DawarichStopVisit]? {
         try readStopNames(key: "visits:\(day.timeIntervalSince1970)", as: [DawarichStopVisit].self)
     }
@@ -307,7 +315,7 @@ actor ServerHistoryCache {
                 try Self.bind(body, to: $0, at: 2)
                 try Self.finish($0)
             }
-            try statement(handle, "DELETE FROM stop_names WHERE key IN (SELECT key FROM stop_names WHERE key != 'places' ORDER BY viewed DESC LIMIT -1 OFFSET ?)") {
+            try statement(handle, "DELETE FROM stop_names WHERE key IN (SELECT key FROM stop_names WHERE key NOT IN ('places', 'flights') ORDER BY viewed DESC LIMIT -1 OFFSET ?)") {
                 sqlite3_bind_int64($0, 1, Int64(maximumPointDays))
                 try Self.finish($0)
             }

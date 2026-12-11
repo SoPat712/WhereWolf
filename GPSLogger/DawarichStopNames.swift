@@ -57,6 +57,83 @@ struct DawarichStopNames: Equatable {
     var places: [DawarichStopPlace] = []
     var visits: [DawarichStopVisit] = []
     var days: Set<Date> = []
+    // Only flights with a departure and arrival time; date-only flights have no window to place.
+    var flights: [DawarichFlight] = []
+}
+
+struct DawarichFlight: Codable, Equatable, Hashable {
+    struct Coordinate: Codable, Equatable, Hashable {
+        let latitude: Double
+        let longitude: Double
+    }
+
+    let id: Int64
+    let fromCode: String?
+    let toCode: String?
+    let fromName: String?
+    let toName: String?
+    let airline: String?
+    let number: String?
+    let departure: Date?
+    let arrival: Date?
+    // A privacy mask can split the line. Two points are the airports, more are a recorded track.
+    let lines: [[Coordinate]]
+
+    var window: DateInterval? {
+        guard let departure, let arrival, arrival > departure, arrival.timeIntervalSince(departure) <= 2 * 86_400 else { return nil }
+        return DateInterval(start: departure, end: arrival)
+    }
+    var route: String { "\(fromCode ?? fromName ?? "?") → \(toCode ?? toName ?? "?")" }
+    var accessibility: String {
+        "Flight" + (number.map { " \($0)" } ?? "")
+            + " from \(fromName ?? fromCode ?? "an unknown airport") to \(toName ?? toCode ?? "an unknown airport")"
+    }
+}
+
+enum DawarichFlightDecoder {
+    // A feature without an ID is skipped; a malformed geometry keeps the flight for the ruler without a line.
+    static func flights(_ data: Data) throws -> [DawarichFlight] {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              object["type"] as? String == "FeatureCollection",
+              let features = object["features"] as? [[String: Any]] else { throw DawarichHistoryError.invalidResponse }
+        var result: [Int64: DawarichFlight] = [:]
+        for feature in features {
+            guard let properties = feature["properties"] as? [String: Any],
+                  let id = DawarichStopDecoder.integer(properties["id"]), id > 0 else { continue }
+            func text(_ key: String) -> String? { DawarichStopDecoder.name(properties[key]) }
+            func time(_ key: String) -> Date? {
+                if let seconds = DawarichStopDecoder.number(properties[key]) { return Date(timeIntervalSince1970: seconds) }
+                return DawarichStopDecoder.date(properties[key])
+            }
+            result[id] = DawarichFlight(id: id, fromCode: text("from_code"), toCode: text("to_code"),
+                fromName: text("from_name"), toName: text("to_name"), airline: text("airline_name"),
+                number: text("flight_number"), departure: time("departure_time"), arrival: time("arrival_time"),
+                lines: lines(feature["geometry"]))
+        }
+        return result.values.sorted {
+            ($0.departure ?? .distantFuture, $0.id) < ($1.departure ?? .distantFuture, $1.id)
+        }
+    }
+
+    static func lines(_ value: Any?) -> [[DawarichFlight.Coordinate]] {
+        guard let geometry = value as? [String: Any] else { return [] }
+        let parts: [Any]
+        switch geometry["type"] as? String {
+        case "LineString": parts = [geometry["coordinates"] as Any]
+        case "MultiLineString": parts = geometry["coordinates"] as? [Any] ?? []
+        default: return []
+        }
+        return parts.compactMap { part -> [DawarichFlight.Coordinate]? in
+            guard let positions = part as? [Any] else { return nil }
+            let line = positions.compactMap { position -> DawarichFlight.Coordinate? in
+                guard let pair = position as? [Any], pair.count >= 2,
+                      let longitude = DawarichStopDecoder.number(pair[0]), (-180...180).contains(longitude),
+                      let latitude = DawarichStopDecoder.number(pair[1]), (-90...90).contains(latitude) else { return nil }
+                return .init(latitude: latitude, longitude: longitude)
+            }
+            return line.count == positions.count && line.count >= 2 ? line : nil
+        }
+    }
 }
 
 // Constructed once on the landmark queue, never on a ruler frame. Suggestions are not owner names.
@@ -150,6 +227,12 @@ extension DawarichHistoryClient {
         return result.values.sorted { $0.id! < $1.id! }
     }
 
+    // The whole list in one read: at most 2,000 flights, ordered by departure.
+    func flights() async throws -> [DawarichFlight] {
+        let response = try await get("/api/v1/flights", [URLQueryItem(name: "mask_privacy_zones", value: "true")])
+        return try DawarichFlightDecoder.flights(response.data)
+    }
+
     func stopVisits(from start: Date, to end: Date) async throws -> [DawarichStopVisit] {
         guard end > start, end.timeIntervalSince(start) <= 31 * 86_400 else { throw DawarichHistoryError.invalidResponse }
         let mask = [URLQueryItem(name: "mask_privacy_zones", value: "true")]
@@ -223,13 +306,13 @@ enum DawarichStopDecoder {
         return .init(latitude: latitude, longitude: longitude)
     }
 
-    private static func name(_ value: Any?) -> String? {
+    static func name(_ value: Any?) -> String? {
         guard let raw = value as? String else { return nil }
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : String(name.prefix(512))
     }
 
-    private static func number(_ value: Any?) -> Double? {
+    static func number(_ value: Any?) -> Double? {
         let number: Double?
         if let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() { number = value.doubleValue }
         else if let value = value as? String { number = Double(value) }
@@ -237,13 +320,13 @@ enum DawarichStopDecoder {
         return number.flatMap { $0.isFinite ? $0 : nil }
     }
 
-    private static func integer(_ value: Any?) -> Int64? {
+    static func integer(_ value: Any?) -> Int64? {
         if let value = value as? String { return Int64(value) }
         guard let value = value as? NSNumber, CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
         return Int64(value.stringValue)
     }
 
-    private static func date(_ value: Any?) -> Date? {
+    static func date(_ value: Any?) -> Date? {
         guard let text = value as? String else { return nil }
         let formatter = ISO8601DateFormatter()
         if let date = formatter.date(from: text) { return date }
