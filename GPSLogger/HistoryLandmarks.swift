@@ -332,8 +332,8 @@ struct HistoryFlightMatcher {
 
     var isEmpty: Bool { flights.isEmpty }
 
-    // The edges a flight explains. The route and playback jump across them: a line through the air would cross
-    // the flight's arc, straight where the arc curves.
+    // The edges a flight explains. The route line breaks across them, since a line through the air would cross
+    // the flight's arc, straight where the arc curves; the marker flies the great circle instead.
     func breaks(_ timestamps: [Date]) -> IndexSet {
         guard !isEmpty else { return [] }
         var result = IndexSet()

@@ -123,8 +123,11 @@ final class HistoryPlaybackModel {
     private(set) var mapHistoryInterval: DateInterval?
     // Dawarich flights with departure and arrival times, drawn as dashed arcs over the replay route.
     private(set) var flights: [DawarichFlight] = []
-    // Edges the route and playback jump across: server windows still to load, and flights.
+    // Edges the route line breaks across: server windows still to load, and flights.
     @ObservationIgnored private var routeBreaks = IndexSet()
+    // Of those, windows still to load have no geometry, so the marker jumps them. It flies the flights' great circles.
+    @ObservationIgnored private var loadingBreaks = IndexSet()
+    @ObservationIgnored private var flightEdges = IndexSet()
     // The trip opened from the Trip tab, highlighted on the map and ruler until returning to Live.
     private(set) var highlightedTrip: ClosedRange<Date>?
     // The photo opened from Insights, shown as a card on the Tracker map until Live, a trip or other navigation.
@@ -569,9 +572,11 @@ final class HistoryPlaybackModel {
             let detailDays = Set(merged.map { calendar.startOfDay(for: $0.timestamp) })
             let ruler = snapshot.firstDay.map { _ in ServerHistoryRuler(points: merged,
                 phoneStart: phone.first?.timestamp ?? cutoff, snapshot: snapshot, now: now) }
-            let breaks = (ruler?.routeBreaks ?? IndexSet())
-                .union(HistoryFlightMatcher(snapshot.stopNames.flights).breaks(merged.map(\.timestamp)))
-            let timeline = ReplayTimeline(points: merged, breaks: breaks)
+            let loading = ruler?.routeBreaks ?? IndexSet()
+            // A window still to load wins over a flight: without both fixes' surroundings there is nothing to fly.
+            let flown = HistoryFlightMatcher(snapshot.stopNames.flights).breaks(merged.map(\.timestamp)).subtracting(loading)
+            let breaks = loading.union(flown)
+            let timeline = ReplayTimeline(points: merged, breaks: loading, flights: flown)
             guard !operation.isCancelled else { return }
             let landmarks = HistoryLandmarks(points: merged, timeline: timeline, places: places,
                 calendar: calendar, locale: locale, timeDetailDays: snapshot.firstDay == nil ? nil : detailDays,
@@ -590,7 +595,7 @@ final class HistoryPlaybackModel {
             let payloads = Dictionary((server + queued).compactMap { point in point.payload.map { (point.location.id, $0) } },
                 uniquingKeysWith: { _, new in new })
             let result = ServerResult(points: merged, landmarks: landmarks, timeline: timeline,
-                geometry: ReplayRouteGeometry(points: merged, stays: timeline.stays, breaks: breaks),
+                geometry: ReplayRouteGeometry(points: merged, stays: timeline.stays, breaks: breaks, flightEdges: flown),
                 liveGeometry: LiveRulerGeometry(points: merged), ruler: ruler,
                 rulerLandmarks: rulerLandmarks, payloads: payloads, summaries: summaries,
                 tracks: snapshot.firstDay == nil ? nil : ReplayDayTracks(segments: tracks, preferredDays: Set(tracks.keys)),
@@ -639,6 +644,8 @@ final class HistoryPlaybackModel {
         timelineCache = (pointsRevision, points.count, result.timeline)
         routeCache = (pointsRevision, result.geometry)
         routeBreaks = result.geometry.breaks
+        flightEdges = result.geometry.flightEdges
+        loadingBreaks = routeBreaks.subtracting(flightEdges)
         liveRulerCache = (pointsRevision, result.liveGeometry)
         serverRulerPointsRevision = pointsRevision
         if result.stopNames != serverSnapshot.stopNames { rebuildStopNameLandmarks() }
@@ -696,14 +703,15 @@ final class HistoryPlaybackModel {
         }
         var position = source ?? HistoryRulerFraming.index(at: time, pointCount: points.count,
                                                           timestampAt: { self.points[$0].timestamp })
-        if time < serverRuler.phoneStart, source == nil {
+        let flying = flightEdges.contains(Int(position) + 1) && position > floor(position)
+        if time < serverRuler.phoneStart, source == nil, !flying {
             guard let window = serverSnapshot.coverage(on: day).first(where: { $0.contains(time) }) else { return }
             let first = HistoryLandmarks.lowerBound(points.count) { points[$0].timestamp >= window.start }
             let end = HistoryLandmarks.lowerBound(points.count) { points[$0].timestamp >= window.end }
             guard first < end else { selectedIndex = nil; renderPose = nil; payload = nil; playbackTime = nil; return }
             position = min(Double(end - 1), max(Double(first), position))
         }
-        if routeBreaks.contains(Int(position) + 1) { position = floor(position) }
+        if loadingBreaks.contains(Int(position) + 1) { position = floor(position) }
         showPlaybackPosition(index: Int(position), fraction: position - floor(position))
         rulerTime = time
     }
@@ -1384,7 +1392,8 @@ final class HistoryPlaybackModel {
                 target = ReplayCoordinate(points[stay.start].coordinate)
                     .interpolated(to: ReplayCoordinate(points[stay.end].coordinate), fraction: progress)
             } else {
-                target = start.interpolated(to: ReplayCoordinate(points[index + 1].coordinate), fraction: fraction)
+                target = .along(start, ReplayCoordinate(points[index + 1].coordinate), fraction: fraction,
+                                flight: flightEdges.contains(index + 1))
             }
         } else {
             current = point.timestamp.timeIntervalSince1970
@@ -1778,10 +1787,7 @@ final class HistoryPlaybackModel {
             stopScrubPresentation(sendFinal: false)
             return
         }
-        // Missing server geometry and flights are discontinuities, never lines to animate across.
-        let lower = Int(min(previous.position, pose.position)) + 1
-        let upper = Int(ceil(max(previous.position, pose.position)))
-        if lower <= upper, routeBreaks.intersects(integersIn: lower..<(upper + 1)) {
+        if !ReplayScrubMotion.glides(from: previous.position, to: pose.position, breaks: loadingBreaks) {
             stopScrubPresentation(sendFinal: false)
             return
         }
@@ -1815,7 +1821,8 @@ final class HistoryPlaybackModel {
         let start = ReplayCoordinate(points[index].coordinate)
         let end = ReplayCoordinate(points[next].coordinate)
         let pose = ReplayPose(position: motion.position,
-                              coordinate: start.interpolated(to: end, fraction: motion.position - Double(index)))
+                              coordinate: .along(start, end, fraction: motion.position - Double(index),
+                                                 flight: flightEdges.contains(index + 1)))
         scrubPose = pose
         poseChannel.send(.init(pose: pose, accuracy: accuracy(for: pose), updatesRuler: false))
         if motion.settled { stopScrubPresentation() }
