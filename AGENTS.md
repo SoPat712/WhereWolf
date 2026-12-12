@@ -723,10 +723,26 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   not red. Before the phone's history only such flight silences between two downloaded fixes show. The map draws each
   flight whose window meets the replay route's span and the shelf's interval as its own overlay beneath the route:
   `MKGeodesicPolyline` between two airports, `MKPolyline` through a recorded track, dashed 6/5 blue at 2.5 points.
-  A flight's silence joins the route's breaks, with windows still to load: the route, playback and scrub smoothing
-  jump across it, since a straight line through the air crossed the arc. Fixes inside a flight stay on the route,
-  playback does not follow the arc and camera fits ignore it. `-WhereWolfHistoryPreviewFlight` adds an invented day
-  trip by air to the `dawarich` preview.
+  A flight's silence joins the route's breaks beside windows still to load, kept apart as `flightEdges` (a window
+  still to load wins): the line stays broken across both, since a straight line through the air crossed the arc.
+  Windows still to load have no geometry, so a scrub stops at the fix before them and playback and scrub smoothing
+  jump them. Across a flight the marker flies the great circle between its two fixes at the edge's time fraction
+  (`ReplayCoordinate.slerped`), its arrow on the arc's tangent: a scrub shows exact arc positions, smoothing glides
+  along the arc, and playback gives the edge 3 seconds at 1× (`ReplayPacing.flightDuration`), scaled by rate.
+  While the camera follows the marker, taking off flies along `MapFlight` to fit the arc in the replay clear area
+  and holds that framing in the air (`ReplayFlightFraming`); landing, or leaving the edge either way, flies back to
+  the follow distance at the marker. One transition in and one out, each retargeting from the camera's current
+  geometry, so a fast scrub through never stacks them. A freed camera or the overview stays as left, a finger on
+  the map pauses the move, a zoom button keeps the rest of that flight on the marker, the compass turns the framing
+  north, and Reduce Motion jumps. Fixes inside a flight stay on the route; other camera fits ignore the arc.
+  MapKit has no tile prefetch, so `ReplayTileWarmer` renders small `MKMapSnapshotter` snapshots (the map's own type
+  and appearance, on a utility queue) of the arc at its fit's scale and of both fixes at the follow distance: once
+  per flight per launch, at most two at a time, when a flight's fixes come within the ruler's visible stretch or it
+  departs within three hours ahead of playback. Hiding the Tracker cancels them; the offline preview skips them.
+  Non-App Store builds log (`FlightTiles`, no coordinates) each snapshot's time and the time from a framing
+  transition landing to MapKit's next fully rendered map, with the tiles' state; `-WhereWolfFlightTileWarmupOff YES`
+  turns warming off to compare. `-WhereWolfHistoryPreviewFlight` adds an invented day trip by air to the `dawarich`
+  preview.
 - **Insights**: Dawarich's Insights page built from this app's parts. The surfaces and data colors are
   Dawarich's own theme tokens (`InsightsPalette`: its `dawarich` and `dawarich-dark` page, card and line
   neutrals, blue primary, teal for a gain, its twelve month colors and fourteen country colors, the deeper

@@ -25,6 +25,45 @@ struct ReplayCoordinate: Equatable {
         if x >= worldWidth { x -= worldWidth }
         return ReplayCoordinate(MKMapPoint(x: x, y: start.y + (end.y - start.y) * fraction).coordinate)
     }
+
+    // A plane flies the great circle, which curves on the map where a straight Mercator line would not.
+    func slerped(to other: ReplayCoordinate, fraction: Double) -> ReplayCoordinate {
+        guard fraction > 0 else { return self }
+        guard fraction < 1 else { return other }
+        let a = vector, b = other.vector
+        let cross = (a.1 * b.2 - a.2 * b.1, a.2 * b.0 - a.0 * b.2, a.0 * b.1 - a.1 * b.0)
+        let angle = atan2(sqrt(cross.0 * cross.0 + cross.1 * cross.1 + cross.2 * cross.2), a.0 * b.0 + a.1 * b.1 + a.2 * b.2)
+        // Opposite points have no single great circle; very close ones need none.
+        guard angle > 1e-9, angle < .pi - 1e-6 else { return interpolated(to: other, fraction: fraction) }
+        let p = sin((1 - fraction) * angle) / sin(angle), q = sin(fraction * angle) / sin(angle)
+        let x = p * a.0 + q * b.0, y = p * a.1 + q * b.1, z = p * a.2 + q * b.2
+        return ReplayCoordinate(CLLocationCoordinate2D(latitude: atan2(z, hypot(x, y)) * 180 / .pi,
+                                                       longitude: atan2(y, x) * 180 / .pi))
+    }
+
+    // The great circle's direction at `fraction`, as a unit step on the map in map points.
+    func slerpedDirection(to other: ReplayCoordinate, fraction: Double) -> CGVector? {
+        let step = 1e-3
+        let lower = min(1 - step, max(0, fraction)), upper = lower + step
+        let start = MKMapPoint(slerped(to: other, fraction: lower).coordinate)
+        let end = MKMapPoint(slerped(to: other, fraction: upper).coordinate)
+        let world = MKMapRect.world.width
+        var dx = end.x - start.x
+        dx -= (dx / world).rounded() * world
+        let dy = end.y - start.y
+        let length = hypot(dx, dy)
+        return length > 0.001 ? CGVector(dx: dx / length, dy: dy / length) : nil
+    }
+
+    private var vector: (Double, Double, Double) {
+        let lat = latitude * .pi / 180, lon = longitude * .pi / 180
+        return (cos(lat) * cos(lon), cos(lat) * sin(lon), sin(lat))
+    }
+
+    // The marker's place between two fixes: along the great circle across a flight, straight on the map elsewhere.
+    static func along(_ start: ReplayCoordinate, _ end: ReplayCoordinate, fraction: Double, flight: Bool) -> ReplayCoordinate {
+        flight ? start.slerped(to: end, fraction: fraction) : start.interpolated(to: end, fraction: fraction)
+    }
 }
 
 struct ReplayPose: Equatable {
@@ -39,6 +78,8 @@ enum ReplayPacing {
     private static let mapSpeedScale = 18.0
     private static let slowestMapSpeed = 20.0
     private static let longestWait: TimeInterval = 2
+    // A flight is hours of silence over thousands of kilometers; at 1× it plays long enough to watch the arc.
+    static let flightDuration: TimeInterval = 3
 
     static func segmentDuration(recordedInterval: TimeInterval, distance: CLLocationDistance, rate: Double) -> TimeInterval {
         baseDuration(recordedInterval: recordedInterval, distance: distance) / speed(rate)
@@ -198,8 +239,9 @@ final class ReplayTimeline {
     static let activityWindow: TimeInterval = 30
     private static let earthRadius = 6_371_008.8
 
-    init(points: [RecordedLocation], breaks: IndexSet = []) {
-        let boundaries = breaks.filter { $0 > 0 && $0 < points.count }
+    // `flights` are the breaks a flight explains: playback flies them instead of jumping.
+    init(points: [RecordedLocation], breaks: IndexSet = [], flights: IndexSet = []) {
+        let boundaries = breaks.union(flights).filter { $0 > 0 && $0 < points.count }
         if !boundaries.isEmpty {
             var stays: [ReplayStay] = [], durations: [TimeInterval] = [], shortest: [TimeInterval] = []
             var distances: [Double] = [], activities: [ReplayActivity] = []
@@ -207,7 +249,7 @@ final class ReplayTimeline {
             for (start, end) in zip(starts, starts.dropFirst()) {
                 let part = ReplayTimeline(points: Array(points[start..<end]))
                 stays += part.stays.map { .init(start: $0.start + start, end: $0.end + start, span: $0.span) }
-                if start > 0 { durations.append(0.2); shortest.append(0) }
+                if start > 0 { durations.append(flights.contains(start) ? ReplayPacing.flightDuration : 0.2); shortest.append(0) }
                 durations += part.durations; shortest += part.shortestDurations
                 let distance = distances.last ?? 0
                 distances += part.legDistances.map { $0 + distance }
@@ -523,13 +565,16 @@ final class ReplayRouteGeometry {
     let timestamps: [Date]
     /// Index i suppresses the edge from i - 1 to i without removing either fix.
     let breaks: IndexSet
+    /// The breaks a flight explains. The line stays broken there, but the marker flies the great circle.
+    let flightEdges: IndexSet
     private let directions: [CGVector?]
 
-    init(points: [RecordedLocation], stays: [ReplayStay] = [], breaks: IndexSet = []) {
+    init(points: [RecordedLocation], stays: [ReplayStay] = [], breaks: IndexSet = [], flightEdges: IndexSet = []) {
         coordinates = points.map(\.coordinate)
         pointIDs = points.map(\.id)
         timestamps = points.map(\.timestamp)
-        self.breaks = IndexSet(breaks.filter { $0 > 0 && $0 < points.count })
+        self.flightEdges = IndexSet(flightEdges.filter { $0 > 0 && $0 < points.count })
+        self.breaks = IndexSet(breaks.filter { $0 > 0 && $0 < points.count }).union(self.flightEdges)
         var directions = [CGVector?](repeating: nil, count: coordinates.count)
         let world = MKMapRect.world.width
         for index in coordinates.indices.dropFirst() where !self.breaks.contains(index) {
@@ -562,6 +607,25 @@ final class ReplayRouteGeometry {
     func direction(at position: Double) -> CGVector? {
         guard position.isFinite, !directions.isEmpty else { return nil }
         let index = Int(min(Double(directions.count - 1), max(0, position)))
+        if let edge = flightEdge(at: position) {
+            return ReplayCoordinate(coordinates[edge - 1]).slerpedDirection(to: ReplayCoordinate(coordinates[edge]),
+                                                                            fraction: position - Double(edge - 1))
+                ?? directions[index]
+        }
         return directions[index]
+    }
+
+    /// The flight edge the position is in the air on: strictly after its departure fix and before its arrival.
+    func flightEdge(at position: Double) -> Int? {
+        guard !flightEdges.isEmpty, position.isFinite, position > 0 else { return nil }
+        let base = Int(floor(position))
+        return position > Double(base) && flightEdges.contains(base + 1) ? base + 1 : nil
+    }
+
+    /// Samples of the great circle across a flight edge, for fitting the camera to it.
+    func flightArc(_ edge: Int, samples: Int = 32) -> [CLLocationCoordinate2D] {
+        guard flightEdges.contains(edge), edge < coordinates.count else { return [] }
+        let start = ReplayCoordinate(coordinates[edge - 1]), end = ReplayCoordinate(coordinates[edge])
+        return (0...samples).map { start.slerped(to: end, fraction: Double($0) / Double(samples)).coordinate }
     }
 }

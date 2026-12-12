@@ -672,4 +672,12 @@ struct ReplayScrubMotion {
     }
 
     var settled: Bool { position == target && velocity == 0 }
+
+    // Missing server geometry is a discontinuity, never a line to animate across. A flight is not among these
+    // breaks: the glide follows its great circle.
+    static func glides(from start: Double, to end: Double, breaks: IndexSet) -> Bool {
+        let lower = Int(min(start, end)) + 1
+        let upper = Int(ceil(max(start, end)))
+        return lower > upper || !breaks.intersects(integersIn: lower..<(upper + 1))
+    }
 }

@@ -348,6 +348,8 @@ struct NativeMapSurface: UIViewRepresentable {
     var replayFrame: ReplayHistoryFrame? = nil
     var replayActive = false
     var replayWaiting = false
+    // Playback warms the tiles of a flight a few hours ahead of the needle.
+    var replayPlaying = false
     var replayFollowing = true
     var replayFollowDistance: CLLocationDistance? = nil
     var replayOverview = false
@@ -523,6 +525,7 @@ struct NativeMapSurface: UIViewRepresentable {
         coordinator.stopHeadingMode()
         coordinator.stopRollUp()
         coordinator.clearMapContact()
+        ReplayTileWarmer.shared.cancelAll()
         map.showsUserLocation = false
         map.delegate = nil
     }
@@ -739,6 +742,18 @@ struct NativeMapSurface: UIViewRepresentable {
         // Switching to following flies to the live location on its next fix instead of jumping there.
         private var flyToUser = false
         private var cameraFlight = false
+        // A flight's arc fit keeps its own framing instead of aiming at the marker.
+        private var cameraHoldsDestination = false
+        // The camera transition running belongs to a flight's framing, in or out.
+        private var cameraFlightFraming = false
+        private enum FlightCameraPhase { case idle, entering, holding, leaving }
+        private var flightFraming = ReplayFlightFraming()
+        private var flightCameraPhase = FlightCameraPhase.idle
+        private var flightFit: (flight: Date, bounds: CGRect, clear: CGRect, camera: MapCamera)?
+        private var flightWarmCheck: (position: Int, step: Double?, playing: Bool, route: ObjectIdentifier)?
+#if !WHEREWOLF_APP_STORE
+        private var flightRenderLog = ReplayFlightRenderLog()
+#endif
         private var replayDetached: Bool { parent.replayActive && !parent.replayFollowing && !parent.replayOverview }
 
         init(_ parent: NativeMapSurface, liveHeading: LiveHeadingController? = nil) {
@@ -878,6 +893,8 @@ struct NativeMapSurface: UIViewRepresentable {
                 || (parent.replayRoute == nil && !cameraZooming && !(cameraFlight && parent.position.followsUserLocation)) {
                 stopCameraTransition()
             }
+            if !visible || replayModeChanged || parent.replayRoute == nil { resetFlightFraming() }
+            if !visible || !parent.replayActive { ReplayTileWarmer.shared.cancelAll() }
             if !visible || parent.replayRoute == nil {
                 stopReplayHeading()
                 if parent.replayRoute == nil { replayHeading = HeadingMotion() }
@@ -900,7 +917,7 @@ struct NativeMapSurface: UIViewRepresentable {
             if !restoredRuler && !holdsCameraForPublication {
                 if cameraAction {
                     applyPosition(map, animated: (scaledRuler == nil || shelfNavigation) && visible && !UIAccessibility.isReduceMotionEnabled, force: true)
-                } else if !cameraActionAnimating && !interacting && !hasMapContact {
+                } else if (!cameraActionAnimating || cameraFlightFraming) && !interacting && !hasMapContact {
                     applyPosition(map, animated: scaledRuler == nil && animated && !UIAccessibility.isReduceMotionEnabled)
                 }
             }
@@ -912,6 +929,7 @@ struct NativeMapSurface: UIViewRepresentable {
             if visible && !wasVisible { viewportChanged(on: map) }
             alignMarkers(on: map)
             updateReplayDetail(on: map)
+            warmFlightTiles(on: map)
         }
 
         private func sameCoordinates(_ lhs: [CLLocationCoordinate2D], _ rhs: [CLLocationCoordinate2D]) -> Bool {
@@ -1485,14 +1503,158 @@ struct NativeMapSurface: UIViewRepresentable {
             view.face(MapHeadingProjection.angle(heading: heading, coordinate: coordinate, on: map))
         }
 
+        private func replayFollowCamera(on map: MKMapView) -> MapCamera? {
+            guard let coordinate = cameraFollowCoordinate else { return nil }
+            return MapCamera(centerCoordinate: coordinate,
+                distance: rulerDistance ?? parent.replayFollowDistance ?? parent.position.camera?.distance ?? 2_000,
+                heading: map.camera.heading, pitch: rulerPitch ?? Double(map.camera.pitch))
+        }
+
+        private func resetFlightFraming() {
+            if cameraFlightFraming { stopCameraTransition() }
+            flightFraming.reset()
+            flightCameraPhase = .idle
+            flightFit = nil
+        }
+
+        // While the marker is in the air, a following camera frames the flight's arc instead, and flies back to the
+        // marker on landing. True while that framing owns the camera, so following waits.
+        private func applyFlightFraming(on map: MKMapView) -> Bool {
+            guard parent.replayActive, let route = parent.replayRoute else { return false }
+            if route.flightEdges.isEmpty, flightCameraPhase == .idle, flightFraming.framed == nil { return false }
+            // A finger on the map, or a publication holding the camera, pauses automatic moves.
+            guard !hasMapContact, !interacting, !holdsCameraForPublication else { return flightCameraPhase != .idle }
+            let edge = route.flightEdge(at: parent.replayPosition)
+            switch flightFraming.update(edge: edge.map { route.timestamps[$0] },
+                                        following: parent.replayFollowing && !parent.replayOverview) {
+            case .enter(let flight):
+                guard let edge, let camera = flightArcCamera(edge, flight: flight, on: map) else {
+                    flightFraming.decline()
+                    flightCameraPhase = .idle
+                    return false
+                }
+                flightCameraPhase = .entering
+                startCameraTransition(to: camera, on: map, flight: true, holdsDestination: true)
+                return true
+            case .leave:
+                return leaveFlight(on: map)
+            case .release:
+                if cameraFlightFraming { stopCameraTransition() }
+                flightCameraPhase = .idle
+                return false
+            case .none:
+                switch flightCameraPhase {
+                case .idle:
+                    return false
+                case .holding:
+                    return true
+                case .entering:
+                    // Another camera move stopped the way out; carry on from where the camera is.
+                    if cameraTransition == nil, let fit = flightFit {
+                        startCameraTransition(to: fit.camera, on: map, flight: true, holdsDestination: true)
+                    }
+                    return true
+                case .leaving:
+                    return cameraTransition == nil ? leaveFlight(on: map) : true
+                }
+            }
+        }
+
+        // The way back aims at the marker as it moves, landing at the follow distance.
+        private func leaveFlight(on map: MKMapView) -> Bool {
+            guard let camera = replayFollowCamera(on: map) else {
+                flightCameraPhase = .idle
+                return false
+            }
+            flightCameraPhase = .leaving
+            request = .camera(camera)
+            startCameraTransition(to: camera, on: map, flight: true, flightFraming: true)
+            return true
+        }
+
+        private func flightArcCamera(_ edge: Int, flight: Date, on map: MKMapView) -> MapCamera? {
+            let clear = NativeMapSurface.replayClearRect(on: map)
+            if let fit = flightFit, fit.flight == flight, fit.bounds == map.bounds, fit.clear == clear { return fit.camera }
+            guard let route = parent.replayRoute,
+                  let camera = ReplayOverviewFit.camera(for: route.flightArc(edge), on: map, clearRect: clear) else { return nil }
+            flightFit = (flight, map.bounds, clear, camera)
+            return camera
+        }
+
+        private func flightFramingLanded(on map: MKMapView) {
+            if flightCameraPhase == .entering { flightCameraPhase = .holding }
+            else if flightCameraPhase == .leaving { flightCameraPhase = .idle }
+#if !WHEREWOLF_APP_STORE
+            guard let flight = flightFit?.flight else { return }
+            flightRenderLog.land(phase: flightCameraPhase == .holding ? "in" : "out",
+                                 warm: ReplayTileWarmer.shared.state(of: flight), at: CACurrentMediaTime())
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self, !self.mapRendering else { return }
+                self.flightRenderLog.idle(at: CACurrentMediaTime())
+            }
+#endif
+        }
+
+        // Warm a flight's tiles before the camera needs them: once it is within the ruler's visible stretch, or a few
+        // hours ahead while playing. Checked once per fix, scale or playback change.
+        private func warmFlightTiles(on map: MKMapView) {
+            guard parent.replayActive, parent.sceneVisible, parent.pageActive, !parent.previewOffline,
+                  let route = parent.replayRoute, !route.flightEdges.isEmpty, ReplayTileWarmer.enabled,
+                  map.bounds.width > 0 else { return }
+            let check = (position: Int(parent.replayPosition), step: parent.rulerZoom?.pointsPerBar, playing: parent.replayPlaying,
+                         route: ObjectIdentifier(route))
+            if let last = flightWarmCheck, last == check { return }
+            flightWarmCheck = check
+            var zoom = parent.rulerZoom ?? ReplayRulerHold(pointsPerBar: 1, visibleBars: Double(map.bounds.width) / 12)
+            zoom.coarseness = 1
+            zoom.frameRange = nil
+            let window = zoom.window(at: parent.replayPosition, count: route.coordinates.count)
+            let warmer = ReplayTileWarmer.shared
+            for edge in ReplayFlightTiles.due(flightEdges: route.flightEdges, timestamps: route.timestamps, window: window,
+                                              position: parent.replayPosition, playing: parent.replayPlaying) {
+                let flight = route.timestamps[edge]
+                guard !warmer.hasRequested(flight) else { continue }
+                warmer.warm(flight, parts: flightTileOptions(edge, route: route, on: map))
+            }
+        }
+
+        // Small snapshots at the map's own type, appearance and scale: the arc at its fit's scale, and both fixes at
+        // the follow distance.
+        private func flightTileOptions(_ edge: Int, route: ReplayRouteGeometry,
+                                       on map: MKMapView) -> [(ReplayTileWarmupPlan.Part, MKMapSnapshotter.Options)] {
+            func options() -> MKMapSnapshotter.Options {
+                let options = MKMapSnapshotter.Options()
+                options.mapType = map.mapType
+                options.traitCollection = map.traitCollection
+                return options
+            }
+            var parts: [(ReplayTileWarmupPlan.Part, MKMapSnapshotter.Options)] = []
+            let clear = NativeMapSurface.replayClearRect(on: map)
+            if let bounds = ReplayFlightTiles.bounds(route.flightArc(edge)), clear.width > 1, clear.height > 1 {
+                let arc = options()
+                arc.mapRect = bounds
+                arc.size = clear.size
+                parts.append((.arc, arc))
+            }
+            let distance = rulerDistance ?? parent.replayFollowDistance ?? 2_000
+            let side = ReplayFlightTiles.fixSnapshotSide
+            for (part, index) in [(ReplayTileWarmupPlan.Part.arrival, edge), (.departure, edge - 1)] {
+                let fix = options()
+                fix.camera = MKMapCamera(lookingAtCenter: route.coordinates[index], fromDistance: distance,
+                                         pitch: map.camera.pitch, heading: map.camera.heading)
+                fix.size = CGSize(width: min(side, map.bounds.width), height: min(side, map.bounds.height))
+                parts.append((part, fix))
+            }
+            return parts
+        }
+
         private func applyPosition(_ map: MKMapView, animated: Bool, force: Bool = false) {
+            if applyFlightFraming(on: map) { return }
             let next: Request
             if parent.replayOverview, parent.replayRoute != nil {
                 next = .overview(parent.replayFrame.map(ObjectIdentifier.init))
-            } else if parent.replayFollowing, parent.replayRoute != nil, let coordinate = cameraFollowCoordinate {
-                next = .camera(MapCamera(centerCoordinate: coordinate,
-                    distance: rulerDistance ?? parent.replayFollowDistance ?? parent.position.camera?.distance ?? 2_000,
-                    heading: map.camera.heading, pitch: rulerPitch ?? Double(map.camera.pitch)))
+            } else if parent.replayFollowing, parent.replayRoute != nil, let camera = replayFollowCamera(on: map) {
+                next = .camera(camera)
             } else if parent.position.followsUserLocation {
                 next = .follow
             } else if let camera = parent.position.camera {
@@ -1912,6 +2074,8 @@ struct NativeMapSurface: UIViewRepresentable {
             cameraActionAnimating = false
             cameraZooming = false
             cameraFlight = false
+            cameraHoldsDestination = false
+            cameraFlightFraming = false
             zoomKeepsCentering = false
             endMarkerGlide()
         }
@@ -1945,12 +2109,26 @@ struct NativeMapSurface: UIViewRepresentable {
         }
 
         func faceNorth(on map: MKMapView) -> MapZoomResult? {
+            // The arc's framing turns north and holds; the follow distance waits for landing unchanged.
+            if flightCameraPhase == .entering || flightCameraPhase == .holding, var fit = flightFit,
+               parent.sceneVisible, parent.pageActive, var follow = replayFollowCamera(on: map) {
+                fit.camera.heading = 0
+                flightFit = fit
+                flightCameraPhase = .entering
+                startCameraTransition(to: fit.camera, on: map, holdsDestination: true)
+                follow.heading = 0
+                return MapZoomResult(camera: follow, replayFollowing: parent.replayFollowing)
+            }
             let goal = cameraZooming ? cameraDestination?.distance : nil
             return moveCamera(on: map, distance: goal ?? map.camera.centerCoordinateDistance, heading: 0)
         }
 
         private func moveCamera(on map: MKMapView, distance: CLLocationDistance, heading: CLLocationDirection?) -> MapZoomResult? {
             guard parent.sceneVisible, parent.pageActive else { return nil }
+            if flightCameraPhase != .idle {
+                flightFraming.decline()
+                flightCameraPhase = .idle
+            }
             rulerRestoreGeneration &+= 1
             if scaledRuler != nil {
                 stopRulerZoom()
@@ -1988,8 +2166,11 @@ struct NativeMapSurface: UIViewRepresentable {
 
         private func startCameraTransition(to destination: MapCamera, on map: MKMapView,
                                            zoom: Bool = false, keepsCentering: Bool = false, flight: Bool = false,
-                                           clockOnFirstFrame: Bool = false) {
+                                           clockOnFirstFrame: Bool = false, holdsDestination: Bool = false,
+                                           flightFraming: Bool = false) {
             stopCameraTransition()
+            cameraHoldsDestination = holdsDestination
+            cameraFlightFraming = flightFraming || holdsDestination
             cameraClockPending = clockOnFirstFrame
             anchorCoordinate = nil
             correctionsRemaining = 0
@@ -1999,7 +2180,8 @@ struct NativeMapSurface: UIViewRepresentable {
             cameraZooming = zoom
             cameraFlight = flight
             zoomKeepsCentering = keepsCentering
-            let anchored = zoom ? zoomAnchor(on: map) != nil : !replayDetached && !parent.replayOverview
+            let anchored = holdsDestination ? false
+                : zoom ? zoomAnchor(on: map) != nil : !replayDetached && !parent.replayOverview
             let start = CACurrentMediaTime()
             let from = MapCamera(map.camera)
             let to = anchored ? MapCamera(anchoredCamera(destination, on: map)) : destination
@@ -2036,14 +2218,16 @@ struct NativeMapSurface: UIViewRepresentable {
                 cameraTransition = transition
             }
             // A flight to the live location keeps aiming at it as it moves; one to an opened trip keeps the trip's fit.
-            let focusCoordinate = cameraZooming || (cameraFlight && !parent.replayOverview) ? zoomAnchor(on: map) : nil
+            let holds = cameraHoldsDestination
+            let focusCoordinate = !holds && (cameraZooming || (cameraFlight && !parent.replayOverview))
+                ? zoomAnchor(on: map) : nil
             if let focusCoordinate {
                 destination.centerCoordinate = focusCoordinate
-            } else if !cameraZooming, !replayDetached, !parent.replayOverview, let coordinate = cameraFollowCoordinate {
+            } else if !holds, !cameraZooming, !replayDetached, !parent.replayOverview, let coordinate = cameraFollowCoordinate {
                 destination.centerCoordinate = coordinate
             }
-            if let heading = followedHeading { destination.heading = heading }
-            let anchored = cameraZooming ? focusCoordinate != nil : !replayDetached && !parent.replayOverview
+            if !holds, let heading = followedHeading { destination.heading = heading }
+            let anchored = holds ? false : cameraZooming ? focusCoordinate != nil : !replayDetached && !parent.replayOverview
             transition.to = anchored ? MapCamera(anchoredCamera(destination, on: map)) : destination
             cameraTransition = transition
             let end = UIAccessibility.isReduceMotionEnabled ? transition.start + transition.length : time
@@ -2068,7 +2252,9 @@ struct NativeMapSurface: UIViewRepresentable {
             if transition.progress(at: end) == 1 {
                 let overview = parent.replayOverview
                 let wasZooming = cameraZooming || cameraFlight
+                let framing = cameraFlightFraming
                 stopCameraTransition()
+                if framing { flightFramingLanded(on: map) }
                 if overview, let roll = parent.replayRollUp, roll.phase == .fitting { beginRollUpRenderWait(roll.id) }
                 if wasZooming {
                     anchorCoordinate = focusCoordinate
@@ -2545,6 +2731,9 @@ struct NativeMapSurface: UIViewRepresentable {
 
         func mapViewDidFinishRenderingMap(_ mapView: MKMapView, fullyRendered: Bool) {
             mapRendering = false
+#if !WHEREWOLF_APP_STORE
+            flightRenderLog.rendered(fully: fullyRendered, at: CACurrentMediaTime())
+#endif
             replayDisplay?.renderingFinished(fullyRendered: fullyRendered)
             if let wait = rollUpRenderWait, wait.began, fullyRendered {
                 wait.work.cancel()

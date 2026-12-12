@@ -382,6 +382,7 @@ struct WhereWolfRootView: View {
                                 replayFrame: mapTab == 0 && !replayCameraFree ? history.replayFrame : nil,
                                 replayActive: mapTab == 0 && history.isBrowsing,
                                 replayWaiting: mapTab == 0 && history.awaitingHistory,
+                                replayPlaying: mapTab == 0 && history.isPlaying,
                                 replayFollowing: !replayCameraFree,
                                 replayFollowDistance: replayCameraDistance ?? 2_000,
                                 replayOverview: mapTab == 0 && (replayOverview || (!replayCameraFree && history.replayFrame != nil)),

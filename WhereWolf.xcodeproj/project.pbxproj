@@ -98,6 +98,7 @@
 		A0BC00000000000000000002 /* ReplayRouteRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BC00000000000000000001 /* ReplayRouteRenderer.swift */; };
 		A0BC00000000000000000012 /* ReplayRouteRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BC00000000000000000011 /* ReplayRouteRendererTests.swift */; };
 		A0CC00000000000000000002 /* HistoryPlaybackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0CC00000000000000000001 /* HistoryPlaybackTests.swift */; };
+		F11E000000000000000000B2 /* ReplayFlightTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E000000000000000000B1 /* ReplayFlightTests.swift */; };
 		A0DD00000000000000000002 /* SettingsReliabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0DD00000000000000000001 /* SettingsReliabilityTests.swift */; };
 		A0EE00000000000000000002 /* DrawerLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0EE00000000000000000001 /* DrawerLayoutTests.swift */; };
 		AF7619AB633D818AD53D1C15 /* TripActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8F54F73CE518F85F9D383BF /* TripActivityAttributes.swift */; };
@@ -173,6 +174,7 @@
 		D1DD2EEF17FE44F979CA2C48 /* TripModesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 007A0E62CFBBFA8FE9DEADC3 /* TripModesView.swift */; };
 		D1F0000000000000000000A2 /* MapMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F0000000000000000000A1 /* MapMotion.swift */; };
 		D1F0000000000000000000B2 /* ReplayTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F0000000000000000000B1 /* ReplayTimeline.swift */; };
+		F11E000000000000000000A2 /* ReplayFlightCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E000000000000000000A1 /* ReplayFlightCamera.swift */; };
 		D1F0000000000000000000C2 /* WifiOnlySending.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F0000000000000000000C1 /* WifiOnlySending.swift */; };
 		D1F600000000000000000002 /* HistoryLandmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000001 /* HistoryLandmarks.swift */; };
 		D1F600000000000000000004 /* HistoryGoToView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000003 /* HistoryGoToView.swift */; };
@@ -375,6 +377,7 @@
 		A0BC00000000000000000001 /* ReplayRouteRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRouteRenderer.swift; sourceTree = "<group>"; };
 		A0BC00000000000000000011 /* ReplayRouteRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ReplayRouteRendererTests.swift; sourceTree = SOURCE_ROOT; };
 		A0CC00000000000000000001 /* HistoryPlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/HistoryPlaybackTests.swift; sourceTree = SOURCE_ROOT; };
+		F11E000000000000000000B1 /* ReplayFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/ReplayFlightTests.swift; sourceTree = SOURCE_ROOT; };
 		A0DD00000000000000000001 /* SettingsReliabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/SettingsReliabilityTests.swift; sourceTree = SOURCE_ROOT; };
 		A0EE00000000000000000001 /* DrawerLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/DrawerLayoutTests.swift; sourceTree = SOURCE_ROOT; };
 		A535D757A5D6F60B81BFCA5E /* UpstreamIntegrationTests.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; name = UpstreamIntegrationTests.m; path = Tests/UpstreamIntegrationTests.m; sourceTree = "<group>"; };
@@ -448,6 +451,7 @@
 		D0F500000000000000000003 /* LiveActivitySettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveActivitySettingsView.swift; sourceTree = "<group>"; };
 		D1F0000000000000000000A1 /* MapMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MapMotion.swift; sourceTree = "<group>"; };
 		D1F0000000000000000000B1 /* ReplayTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayTimeline.swift; sourceTree = "<group>"; };
+		F11E000000000000000000A1 /* ReplayFlightCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayFlightCamera.swift; sourceTree = "<group>"; };
 		D1F0000000000000000000C1 /* WifiOnlySending.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WifiOnlySending.swift; sourceTree = "<group>"; };
 		D1F600000000000000000001 /* HistoryLandmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryLandmarks.swift; sourceTree = "<group>"; };
 		D1F600000000000000000003 /* HistoryGoToView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryGoToView.swift; sourceTree = "<group>"; };
@@ -582,6 +586,7 @@
 				C0F000000000000000000110 /* ConnectionTestTests.swift */,
 				C0F00000000000000000010E /* SettingsBackupTests.swift */,
 				A0CC00000000000000000001 /* HistoryPlaybackTests.swift */,
+				F11E000000000000000000B1 /* ReplayFlightTests.swift */,
 				D1F600000000000000000005 /* HistoryLandmarkTests.swift */,
 				D1F6B0000000000000000003 /* HistoryGoToTests.swift */,
 				AAB100000000000000000005 /* HistoryPreviewTests.swift */,
@@ -756,6 +761,7 @@
 				D1F600000000000000000001 /* HistoryLandmarks.swift */,
 				D1F0000000000000000000A1 /* MapMotion.swift */,
 				D1F0000000000000000000B1 /* ReplayTimeline.swift */,
+				F11E000000000000000000A1 /* ReplayFlightCamera.swift */,
 				00D2E0000000000000000001 /* TripEndPrompt.swift */,
 				D1F0000000000000000000C1 /* WifiOnlySending.swift */,
 				A05500000000000000000001 /* WhereWolfShell.swift */,
@@ -1123,6 +1129,7 @@
 				D1F600000000000000000002 /* HistoryLandmarks.swift in Sources */,
 				D1F0000000000000000000A2 /* MapMotion.swift in Sources */,
 				D1F0000000000000000000B2 /* ReplayTimeline.swift in Sources */,
+				F11E000000000000000000A2 /* ReplayFlightCamera.swift in Sources */,
 				00D2E0000000000000000002 /* TripEndPrompt.swift in Sources */,
 				D1F0000000000000000000C2 /* WifiOnlySending.swift in Sources */,
 				A05500000000000000000002 /* WhereWolfShell.swift in Sources */,
@@ -1202,6 +1209,7 @@
 				A13A00000000000000000004 /* TripLiveActivityRequestPolicyTests.swift in Sources */,
 				A13B00000000000000000004 /* TrackingActivityHandoffPolicyTests.swift in Sources */,
 				A0CC00000000000000000002 /* HistoryPlaybackTests.swift in Sources */,
+				F11E000000000000000000B2 /* ReplayFlightTests.swift in Sources */,
 				D1F600000000000000000006 /* HistoryLandmarkTests.swift in Sources */,
 				D1F6B0000000000000000004 /* HistoryGoToTests.swift in Sources */,
 				AAB100000000000000000006 /* HistoryPreviewTests.swift in Sources */,
