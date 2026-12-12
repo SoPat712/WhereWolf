@@ -4,6 +4,7 @@ import UIKit
 struct TrackerView: View {
     var history: HistoryPlaybackModel
     var onLive: () -> Void
+    var onLiveButton: (() -> Void)? = nil
     // The drawer keeps this page built behind Trip, so it refreshes when shown rather than on appear.
     var shown = true
     @State private var confirmingStop = false
@@ -17,7 +18,8 @@ struct TrackerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HistoryRuler(history: history, onLive: onLive, trips: TripLog.trips.map { $0.start...$0.end })
+            HistoryRuler(history: history, onLive: onLive, trips: TripLog.trips.map { $0.start...$0.end },
+                         onLiveButton: onLiveButton)
             // The two rows share one place, and one leaves before the other arrives: a slide made the buttons
             // seem to shift, and a crossfade showed both rows' buttons at once, two Details among them.
             ZStack(alignment: .top) {

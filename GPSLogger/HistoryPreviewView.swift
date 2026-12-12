@@ -12,6 +12,8 @@ struct HistoryPreviewView: View {
     @State private var tripSlide = 0
     @State private var drawerGeometry = MapDrawerGeometry()
     @State private var routeTourStarted = false
+    @State private var rollUpOverview = false
+    @State private var rollUpCameraAction = 0
     @Environment(\.scenePhase) private var scenePhase
 
     private var routesTour: Bool {
@@ -24,6 +26,9 @@ struct HistoryPreviewView: View {
 
     private var scrubTour: Bool { UserDefaults.standard.string(forKey: "WhereWolfMotionTour") == "scrub" }
     private var shelfTour: Bool { UserDefaults.standard.string(forKey: "WhereWolfMotionTour") == "shelf" }
+    private var rollUpTour: Bool { session.configuration.opening == .rollup }
+    // An invented live location beside the fixture's home, where the roll lands.
+    private static let previewLive = ReplayCoordinate(HistoryPreviewFixture.coordinate(east: 40, north: 25))
 
     var body: some View {
         WhereWolfShell(drawerGeometry: drawerGeometry, selection: selection, activation: activation,
@@ -45,19 +50,23 @@ struct HistoryPreviewView: View {
                 await runRouteTour()
                 await runScrubTour()
                 await runShelfTour()
+                await runRollUpTour()
                 await showShelfFrame()
                 await fitCrumb()
             }
             .onChange(of: session.ready) { _, _ in updateConsumer() }
+            .onChange(of: session.history.rollUpLiveRequest) { _, _ in previewReturnToLive() }
             .onChange(of: scenePhase) { _, _ in updateConsumer() }
             .onDisappear { session.history.setConsumerActive(false) }
     }
 
     @ViewBuilder private var previewMap: some View {
-        if routesTour || scrubTour || shelfTour {
+        if routesTour || scrubTour || shelfTour || rollUpTour {
             let history = session.history
-            NativeMapSurface(position: .camera(MapCamera(
-                centerCoordinate: HistoryPreviewFixture.coordinate(east: 0, north: 0), distance: 70_000)),
+            let follows = scrubTour || shelfTour || rollUpTour
+            NativeMapSurface(position: rollUpTour && !history.isBrowsing
+                ? .camera(MapCamera(centerCoordinate: Self.previewLive.coordinate, distance: 2_000))
+                : .camera(MapCamera(centerCoordinate: HistoryPreviewFixture.coordinate(east: 0, north: 0), distance: 70_000)),
                 mapType: .mutedStandard, coordinates: [], replayRoute: history.routeGeometry,
                 replayPosition: history.mapPose?.position ?? 0, replayAccuracy: history.mapAccuracy,
                 replayDayTracks: history.replayDayTracks, replayServerDays: history.serverRouteDays,
@@ -65,12 +74,15 @@ struct HistoryPreviewView: View {
                 replayFlights: history.flights,
                 replayPublicationRevision: history.serverPublicationRevision,
                 replayCameraIntent: history.cameraIntentRevision, replaySecondsPerBar: history.rulerSecondsPerBar,
-                replayFrame: history.replayFrame, replayActive: true, replayFollowing: scrubTour || shelfTour,
-                replayFollowDistance: scrubTour || shelfTour ? 2_000 : nil, replayHighlight: history.highlightedRange, replayFitRange: history.highlightedFitRange,
+                replayFrame: history.replayFrame, replayActive: !rollUpTour || history.isBrowsing, replayFollowing: follows,
+                replayFollowDistance: follows ? 2_000 : nil, replayOverview: rollUpTour && rollUpOverview,
+                replayHighlight: history.highlightedRange, replayFitRange: history.highlightedFitRange,
                 rulerZoom: shelfTour ? history.rulerZoom : nil, replayPoseChannel: history.poseChannel,
+                replayCameraAction: rollUpCameraAction,
                 replayNavigationAction: history.rulerNavigationRevision, selected: history.mapPose?.coordinate.coordinate,
                 selectedTitle: "Invented recorded point", scenePhase: scenePhase, pageActive: selection < 2,
-                onCameraChange: { _, _ in }, onInteraction: {}, previewOffline: true)
+                onCameraChange: { _, _ in }, onInteraction: { history.stopRollUp() }, previewOffline: true,
+                replayRollUp: rollUpTour ? history.rollUp : nil, onRollUp: history.receiveRollUp)
                 .overlay(alignment: .topTrailing) {
                     if scrubTour {
                         TrackerSpeedometer(replaySpeed: history.payload?.speed, isReplaying: true)
@@ -97,6 +109,61 @@ struct HistoryPreviewView: View {
                     .padding(.top, MapChrome.photoCardTop(safeTop: geometry.safeAreaInsets.top))
             }
         }
+    }
+
+    private var liveButton: (() -> Void)? {
+        guard rollUpTour else { return nil }
+        return { previewRollUp() }
+    }
+
+    // As the Tracker's Live chip does, with the invented live location.
+    private func previewRollUp() {
+        guard rollUpTour, session.history.rollUp == nil, let map = drawerGeometry.readMap?(),
+              session.history.beginRollUp(live: Self.previewLive, fits: { NativeMapSurface.rollUpFits($0, on: map) }) else {
+            previewReturnToLive()
+            return
+        }
+        rollUpOverview = true
+        rollUpCameraAction &+= 1
+    }
+
+    private func previewReturnToLive() {
+        rollUpOverview = false
+        session.history.returnToLive()
+    }
+
+    // Reports each phase of the roll up to Live with its time since the tap, and where it ended.
+    private func runRollUpTour() async {
+        guard rollUpTour, !routeTourStarted else { return }
+        routeTourStarted = true
+        let recorder = MotionTourRecorder("rollup")
+        let history = session.history
+        await recorder.step("rollup warmup", 3) {}
+        let plan = history.rollUpPlan()
+        recorder.report("rollup plan eligible=\(plan != nil) distance=\(Int(plan?.distance ?? 0)) "
+            + "duration=\(String(format: "%.2f", plan?.duration ?? 0)) fixes=\(plan.map { $0.range.count } ?? 0)")
+        var watch: Task<[String], Never>?
+        await recorder.step("roll up", 5) {
+            let started = CACurrentMediaTime()
+            previewRollUp()
+            watch = Task { @MainActor in
+                var events: [String] = []
+                var last = "start"
+                while CACurrentMediaTime() - started < 5, !Task.isCancelled {
+                    let phase = history.rollUp.map { "\($0.phase)" } ?? (history.isBrowsing ? "browsing" : "live")
+                    if phase != last {
+                        events.append("\(phase)@\(String(format: "%.2f", CACurrentMediaTime() - started))")
+                        last = phase
+                    }
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return events
+            }
+        }
+        let events = await watch?.value ?? []
+        recorder.report("rollup phases " + events.joined(separator: " "))
+        recorder.report("rollup ended browsing=\(history.isBrowsing) selected=\(history.selectedIndex.map(String.init) ?? "none")")
+        recorder.report("done")
     }
 
     private func runScrubTour() async {
@@ -353,9 +420,10 @@ struct HistoryPreviewView: View {
             TrackerView(history: session.history, onLive: session.history.returnToLive)
         } else if mapTab == 0 {
             VStack(spacing: 8) {
-                HistoryRuler(history: session.history, onLive: session.history.returnToLive, metric: true,
+                HistoryRuler(history: session.history, onLive: previewReturnToLive, metric: true,
                              opensGoTo: session.configuration.opening == .goto,
-                             trips: session.tripLog.previewTrips.map { $0.start...$0.end })
+                             trips: session.tripLog.previewTrips.map { $0.start...$0.end },
+                             onLiveButton: liveButton)
                 HistoryPlaybackView(history: session.history,
                     showingDetails: ProcessInfo.processInfo.arguments.contains("-WhereWolfHistoryPreviewDetails"))
             }

@@ -11,7 +11,8 @@ struct HistoryPreviewConfiguration: Equatable {
     // `photo` pins an invented photo, drawn as preview artwork, to render the Tracker map's card.
     // `loading` opens a day still on the server and `loadplay` then plays into what has not arrived; both want latency.
     // `live` stays at Live, and `leave` goes to history three seconds later, to show the ruler's rows arriving.
-    enum Opening: String { case goto, ruler, month, year, all, photo, loading, loadplay, live, leave }
+    // `rollup` opens yesterday evening's drive home and taps Live three seconds later, to roll up to Live.
+    enum Opening: String { case goto, ruler, month, year, all, photo, loading, loadplay, live, leave, rollup }
     let source: Source
     var opening: Opening = .ruler
     // Seconds each window of server points takes to arrive, to render loading as a slow server shows it.
@@ -496,6 +497,12 @@ final class HistoryPreviewSession {
         }
         let calendar = fixture.calendar
         var day = calendar.date(byAdding: .day, value: -1, to: fixture.now)!
+        if opening == .rollup {
+            // Four hours back: the end of the drive home, then the evening there.
+            history.goTo(HistoryPreviewFixture.time(19, 50, on: day, calendar: calendar))
+            history.setRulerStep(1)
+            return
+        }
         let frame: HistoryRulerFrame
         switch opening {
         case .month:
@@ -505,7 +512,7 @@ final class HistoryPreviewSession {
             frame = .year
             if configuration.source == .dawarich { day = calendar.date(byAdding: .year, value: -1, to: day)! }
         case .all: frame = .all
-        case .ruler, .goto, .photo, .live, .leave: frame = .day
+        case .ruler, .goto, .photo, .live, .leave, .rollup: frame = .day
         case .loading, .loadplay:
             frame = .day
             day = calendar.date(byAdding: .day, value: -20, to: fixture.now)!

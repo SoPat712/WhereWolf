@@ -112,7 +112,7 @@ Non-App Store builds open the QR review sheet with `-WhereWolfQRReviewPreview da
 `-WhereWolfQRScanPreview dawarich|setup|url|other` plays the scan with a dark camera stand-in;
 `-WhereWolfQRScanPreviewHold check|badge` holds the artwork.
 These render fixtures use a sample host/account and fake key, with no camera, network probe or settings writes.
-`-WhereWolfHistoryPreview phone|dawarich|busy` uses memory-only invented history (`busy` has short unnamed stops back to back, a trip per drive and a night away) and an offline map; `-WhereWolfHistoryPreviewOpen goto|ruler|month|year|all` opens its calendar or frame, and `photo` pins an invented photo to show the map's photo card; `-WhereWolfHistoryPreviewShelf day|week|month|year|all` holds the shelf at that frame, `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that crumb and `-WhereWolfHistoryPreviewDetails` opens Details, `-WhereWolfHistoryPreviewTracker` shows the Tracker page itself with its tracking buttons in place of the preview's playback row, with no services, requests or persistent writes, outside App Store builds.
+`-WhereWolfHistoryPreview phone|dawarich|busy` uses memory-only invented history (`busy` has short unnamed stops back to back, a trip per drive and a night away) and an offline map; `-WhereWolfHistoryPreviewOpen goto|ruler|month|year|all` opens its calendar or frame, and `photo` pins an invented photo to show the map's photo card; `-WhereWolfHistoryPreviewShelf day|week|month|year|all` holds the shelf at that frame, `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that crumb and `-WhereWolfHistoryPreviewDetails` opens Details, `-WhereWolfHistoryPreviewTracker` shows the Tracker page itself with its tracking buttons in place of the preview's playback row; `-WhereWolfHistoryPreview phone -WhereWolfHistoryPreviewOpen rollup` opens yesterday evening's drive home on the native offline map and taps Live three seconds later, writing the roll up to Live's phases to `tmp/motion-tour.txt`, with no services, requests or persistent writes, outside App Store builds.
 
 Tests use an in-memory queue and mocked `wherewolf.test` requests. Objective-C tests
 reach app Swift types through protocols and `NSClassFromString`; never import the
@@ -504,6 +504,21 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   The Live button flies the ruler back over 0.45 seconds, easing out at the scale it shows, then eases the
   scale to every point. A drag, pinch or hold during the flight keeps the ruler where it is and gives the
   model back the scale it shows. Reduce Motion jumps.
+  The Live chip (not a drag or fling to the Live edge) first rolls up to Live when the stretch reads well
+  (`ReplayRollUp`): Reduce Motion and VoiceOver off, at least two fixes and 50 m of corrected distance from the
+  needle to the newest fix, all of them the phone's own (at or after a Dawarich ruler's `phoneStart`), no route
+  break or flight among them, no silence of Coverage's ten minutes that ends over a kilometer away, and the
+  stretch with the live location fitting the clear map area within 40 km. Otherwise Live returns as above.
+  The replay overview flies along `MapFlight` to fit the stretch and the live location, the marker waiting at the
+  needle; once landed the map needs `mapViewDidFinishRenderingMap` fully rendered, for a render begun since or
+  under way at landing, within 0.6 seconds, or Live returns as above. The marker then runs the fixes over 1–2
+  seconds (with the square root of distance, eased in and out), progress counting fixes and corrected distance
+  equally, so it never stalls through a stop and the ruler never jumps. Frames take playback's path
+  (`ReplayPoseChannel`, the ruler following them) with the camera held; reloads and publications that keep the
+  points wait for the roll. The marker then shrinks into the live dot over 0.3 seconds, the reverse of an opened
+  trip's growth, and the normal Live return follows. A ruler touch, scale change or map gesture stops the roll
+  where the marker is, still browsing; Live again lands at once; leaving the tab or scene, or a publication that
+  changes the points, gives way to the normal Live return. No haptics.
   Only held scrubbing coarser than one point per bar snaps within six screen points
   of a stop boundary. Hold the exact index until the finger moves over ten points,
   then rebase at the current finger without a jump. Give each snap a selection haptic;

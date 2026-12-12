@@ -4688,3 +4688,272 @@ final class HistoryShelfPolishTests: XCTestCase {
         XCTAssertEqual(wide.width, 120)
     }
 }
+
+final class HistoryRollUpTests: XCTestCase {
+    // Northward along one meridian, `step` meters apart every `interval` seconds.
+    private func drive(_ count: Int, step: Double = 40, interval: TimeInterval = 10,
+                       from start: Date = Date().addingTimeInterval(-7_200), firstID: Int64 = 1,
+                       north: Double = 0) -> [RecordedLocation] {
+        (0..<count).map {
+            RecordedLocation(id: firstID + Int64($0), timestamp: start.addingTimeInterval(Double($0) * interval),
+                             latitude: 45 + (north + Double($0) * step) / 111_111, longitude: -122)
+        }
+    }
+
+    // A drive of `moving` fixes 100 m apart, then a stop of `stopped` fixes a minute apart where it ended.
+    private func driveThenStop(moving: Int = 10, stopped: Int = 30) -> [RecordedLocation] {
+        let drive = drive(moving, step: 100, interval: 10)
+        let last = drive[drive.count - 1]
+        return drive + (1...stopped).map {
+            RecordedLocation(id: last.id + Int64($0), timestamp: last.timestamp.addingTimeInterval(Double($0) * 60),
+                             latitude: last.latitude, longitude: last.longitude)
+        }
+    }
+
+    private func plan(_ points: [RecordedLocation], from position: Double, breaks: IndexSet = [], phoneStart: Date? = nil,
+                      reduceMotion: Bool = false, voiceOver: Bool = false) -> ReplayRollUp? {
+        ReplayRollUp.plan(points: points, from: position, timeline: ReplayTimeline(points: points), breaks: breaks,
+                          phoneStart: phoneStart, reduceMotion: reduceMotion, voiceOver: voiceOver)
+    }
+
+    @MainActor private func model(_ points: [RecordedLocation]) -> HistoryPlaybackModel {
+        let model = HistoryPlaybackModel(pointLoader: { _, done in done(points) }, payloadLoader: { _, done in done([:]) })
+        model.setConsumerActive(true)
+        return model
+    }
+
+    func testRollUpQualifiesOnlyForAContinuousStretchItCanShow() throws {
+        let points = drive(30)
+        let eligible = try XCTUnwrap(plan(points, from: 5))
+        XCTAssertEqual(eligible.range, 5...29)
+        XCTAssertEqual(eligible.distance, 24 * 40, accuracy: 2, "The fixture spaces degrees a little differently from the timeline")
+        XCTAssertNotNil(plan(points, from: 5.5), "A needle between fixes starts there")
+        XCTAssertNil(plan(points, from: 5, reduceMotion: true), "Reduce Motion returns at once")
+        XCTAssertNil(plan(points, from: 5, voiceOver: true), "VoiceOver returns at once")
+        XCTAssertNil(plan(points, from: 29), "At the newest fix there is nothing to run")
+        XCTAssertNil(plan(points, from: 28.5), "Fewer than two fixes ahead")
+        XCTAssertNil(plan(points, from: 28), "Two fixes 40 m apart are under 50 m")
+        XCTAssertNotNil(plan(points, from: 27), "Three fixes 80 m apart qualify")
+        XCTAssertNil(plan(points, from: 5, breaks: IndexSet(integer: 12)), "A route break or flight inside")
+        XCTAssertNotNil(plan(points, from: 5, breaks: IndexSet(integer: 3)), "A break behind the needle does not count")
+        XCTAssertNil(plan(points, from: 5, phoneStart: points[10].timestamp), "History before the phone's own is server-only")
+        XCTAssertNotNil(plan(points, from: 5, phoneStart: points[5].timestamp))
+
+        // A silence of ten minutes or more that ends over a kilometer away is a gap in the track.
+        let before = drive(10)
+        let resumed = before[9].timestamp.addingTimeInterval(CoverageReport.gapThreshold)
+        XCTAssertNil(plan(before + drive(10, from: resumed, firstID: 11, north: 9 * 40 + 1_500), from: 2))
+        XCTAssertNotNil(plan(before + drive(10, from: resumed, firstID: 11, north: 9 * 40 + 200), from: 2),
+                        "A pause that resumes nearby is part of the track")
+        XCTAssertNotNil(plan(before + drive(10, from: before[9].timestamp.addingTimeInterval(60), firstID: 11,
+                                            north: 9 * 40 + 1_500), from: 2),
+                        "A long step without a silence is travel")
+    }
+
+    func testRollUpDurationGrowsWithTheSquareRootOfDistance() {
+        XCTAssertEqual(ReplayRollUp.duration(distance: 0), 1)
+        XCTAssertEqual(ReplayRollUp.duration(distance: 5_000), 1.5, accuracy: 0.000001)
+        XCTAssertEqual(ReplayRollUp.duration(distance: 20_000), 2)
+        XCTAssertEqual(ReplayRollUp.duration(distance: 200_000), 2)
+        XCTAssertTrue(ReplayRollUp.fits(cameraDistance: 40_000))
+        XCTAssertFalse(ReplayRollUp.fits(cameraDistance: 40_001), "Beyond city scale Live returns at once")
+        XCTAssertFalse(ReplayRollUp.fits(cameraDistance: .nan))
+    }
+
+    func testRollUpProgressCountsFixesAndDistanceEquallyAndEndsAtTheNewestFix() throws {
+        let points = driveThenStop()
+        let timeline = ReplayTimeline(points: points)
+        func distance(_ x: Double) -> Double {
+            let index = min(points.count - 2, Int(floor(x)))
+            let a = timeline.distance(from: 0, through: index), b = timeline.distance(from: 0, through: index + 1)
+            return a + (b - a) * (x - Double(index))
+        }
+        for start in [0.0, 2.5] {
+            let roll = try XCTUnwrap(plan(points, from: start))
+            XCTAssertEqual(roll.position(progress: 0), start)
+            XCTAssertEqual(roll.position(progress: 1), Double(points.count - 1), "Ends exactly at the newest fix")
+            XCTAssertEqual(roll.position(at: roll.duration), Double(points.count - 1))
+            XCTAssertEqual(roll.position(at: roll.duration + 1), Double(points.count - 1))
+            let span = Double(points.count - 1) - start
+            var previous = start
+            for sample in 1...1_000 {
+                let progress = Double(sample) / 1_000
+                let x = roll.position(progress: progress)
+                XCTAssertGreaterThan(x, previous, "Strictly forward: the ruler never stalls")
+                XCTAssertLessThanOrEqual(x - previous, 2 * span / 1_000 + 1e-9, "At most twice the even pace: no jumps")
+                let measure = 0.5 * (x - start) / span + 0.5 * (distance(x) - distance(start)) / roll.distance
+                XCTAssertEqual(measure, progress, accuracy: 1e-9, "Fixes and distance count equally")
+                previous = x
+            }
+        }
+        let roll = try XCTUnwrap(plan(points, from: 0))
+        // Halfway, the marker is still on the drive: an even pace through the fixes would have it deep in the stop,
+        // and a pace by distance alone would leave the stop's fixes no time.
+        let halfway = roll.position(progress: 0.5)
+        XCTAssertLessThan(halfway, 9)
+        XCTAssertGreaterThan(halfway, 4.5)
+        var previous = -1.0
+        for frame in 0...120 {
+            let x = roll.position(at: roll.duration * Double(frame) / 120)
+            XCTAssertGreaterThanOrEqual(x, previous)
+            previous = x
+        }
+    }
+
+    @MainActor func testRollUpFitsThenRunsThePlaybackPathAndLandsAtTheNewestFix() throws {
+        let points = drive(30)
+        let model = model(points)
+        defer { model.setConsumerActive(false) }
+        model.scrub(pointAt: 5)
+        let step = model.rulerStep
+        var fitted: [CLLocationCoordinate2D] = []
+        let live = ReplayCoordinate(CLLocationCoordinate2D(latitude: 45.002, longitude: -122))
+        XCTAssertTrue(model.beginRollUp(live: live, reduceMotion: false, voiceOver: false) { fitted = $0; return true })
+        let roll = try XCTUnwrap(model.rollUp)
+        XCTAssertEqual(roll.phase, .fitting)
+        XCTAssertEqual(fitted.count, 26, "The stretch's fixes and the live location")
+        XCTAssertEqual(fitted.last?.latitude, live.latitude)
+        XCTAssertEqual(model.renderPose?.position, 5, "The marker waits at the needle while the map fits")
+        XCTAssertTrue(model.isBrowsing)
+
+        model.receiveRollUp(.landed(roll.id))
+        model.receiveRollUp(.rendered(roll.id + 1))
+        XCTAssertEqual(model.rollUp?.phase, .fitting, "Events for another phase or roll are ignored")
+        model.receiveRollUp(.rendered(roll.id))
+        XCTAssertEqual(model.rollUp?.phase, .rolling)
+
+        var frames: [ReplayPoseChannel.Frame] = []
+        model.poseChannel.observe(self) { frames.append($0) }
+        defer { model.poseChannel.stopObserving(self) }
+        let start = CACurrentMediaTime()
+        for frame in 0..<30 {
+            model.advanceRollUpFrame(at: start + roll.plan.duration * Double(frame) / 30)
+        }
+        XCTAssertEqual(model.rollUp?.phase, .rolling)
+        model.advanceRollUpFrame(at: start + roll.plan.duration + 0.01)
+        XCTAssertEqual(frames.count, 31)
+        XCTAssertTrue(frames.allSatisfy(\.updatesRuler), "The ruler scrolls with the marker, as in playback")
+        XCTAssertTrue(zip(frames, frames.dropFirst()).allSatisfy { $0.1.pose.position > $0.0.pose.position })
+        XCTAssertEqual(frames.first?.pose.position, 5)
+        XCTAssertEqual(model.renderPose?.position, 29)
+        XCTAssertEqual(model.selectedIndex, 29)
+        XCTAssertEqual(model.renderPose?.coordinate, ReplayCoordinate(points[29].coordinate))
+        XCTAssertEqual(model.rollUp?.phase, .landing)
+        XCTAssertFalse(model.isPlaying)
+        XCTAssertEqual(model.rulerStep, step, "Presentation only: the scale is untouched")
+
+        let requests = model.rollUpLiveRequest
+        model.receiveRollUp(.landed(roll.id))
+        XCTAssertNil(model.rollUp)
+        XCTAssertEqual(model.rollUpLiveRequest, requests + 1, "The shrink into the dot hands over to the normal Live return")
+        model.returnToLive()
+        XCTAssertFalse(model.isBrowsing)
+    }
+
+    @MainActor func testRollUpInterruptions() throws {
+        let points = drive(30)
+        let model = model(points)
+        defer { model.setConsumerActive(false) }
+        func rollHalfway() throws {
+            model.scrub(pointAt: 5)
+            XCTAssertTrue(model.beginRollUp(live: nil, reduceMotion: false, voiceOver: false))
+            let roll = try XCTUnwrap(model.rollUp)
+            model.receiveRollUp(.rendered(roll.id))
+            let start = CACurrentMediaTime()
+            model.advanceRollUpFrame(at: start)
+            model.advanceRollUpFrame(at: start + roll.plan.duration / 2)
+        }
+
+        // A touch on the ruler stops the roll where the marker is, and browsing continues there.
+        try rollHalfway()
+        var requests = model.rollUpLiveRequest
+        let halfway = try XCTUnwrap(model.renderPose)
+        XCTAssertGreaterThan(halfway.position, 5)
+        XCTAssertLessThan(halfway.position, 29)
+        model.beginRulerInteraction()
+        XCTAssertNil(model.rollUp)
+        XCTAssertTrue(model.isBrowsing)
+        XCTAssertEqual(model.renderPose, halfway)
+        XCTAssertEqual(model.rollUpLiveRequest, requests)
+        model.endRulerInteraction(cancelled: false)
+
+        // A map gesture does the same through the view.
+        try rollHalfway()
+        model.stopRollUp()
+        XCTAssertNil(model.rollUp)
+        XCTAssertTrue(model.isBrowsing)
+        XCTAssertEqual(model.rollUpLiveRequest, requests)
+
+        // Live again lands at once.
+        try rollHalfway()
+        model.returnToLive()
+        XCTAssertNil(model.rollUp)
+        XCTAssertFalse(model.isBrowsing)
+        XCTAssertEqual(model.rollUpLiveRequest, requests)
+
+        // A map that cannot render the fit in time gives way to the normal Live return.
+        model.scrub(pointAt: 5)
+        XCTAssertTrue(model.beginRollUp(live: nil, reduceMotion: false, voiceOver: false))
+        model.receiveRollUp(.unrendered(try XCTUnwrap(model.rollUp).id))
+        XCTAssertNil(model.rollUp)
+        XCTAssertEqual(model.rollUpLiveRequest, requests + 1)
+        requests = model.rollUpLiveRequest
+
+        // Leaving the tab or the scene does too.
+        try rollHalfway()
+        model.setConsumerActive(false)
+        XCTAssertNil(model.rollUp)
+        XCTAssertEqual(model.rollUpLiveRequest, requests + 1)
+    }
+
+    @MainActor func testNewFixesWaitForTheRoll() throws {
+        var stored = drive(30)
+        let model = HistoryPlaybackModel(pointLoader: { after, done in done(stored.filter { $0.id > after }) },
+                                        payloadLoader: { _, done in done([:]) })
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        model.scrub(pointAt: 5)
+        XCTAssertTrue(model.beginRollUp(live: nil, reduceMotion: false, voiceOver: false))
+        let roll = try XCTUnwrap(model.rollUp)
+        model.receiveRollUp(.rendered(roll.id))
+        stored += drive(2, from: stored[29].timestamp.addingTimeInterval(10), firstID: 31, north: 30 * 40)
+        model.reload()
+        XCTAssertEqual(model.points.count, 30, "The newest fix the roll runs to stays the newest")
+        let start = CACurrentMediaTime()
+        model.advanceRollUpFrame(at: start)
+        model.advanceRollUpFrame(at: start + roll.plan.duration + 0.01)
+        XCTAssertEqual(model.renderPose?.position, 29)
+        model.receiveRollUp(.landed(roll.id))
+        let loaded = expectation(description: "deferred reload")
+        DispatchQueue.main.async { loaded.fulfill() }
+        wait(for: [loaded], timeout: 1)
+        XCTAssertEqual(model.points.count, 32, "Then they load")
+    }
+
+    @MainActor func testAnIneligibleLiveTapLeavesEverythingToTheNormalReturn() {
+        let points = drive(30)
+        let model = model(points)
+        defer { model.setConsumerActive(false) }
+        model.scrub(pointAt: 28)
+        var asked = false
+        XCTAssertFalse(model.beginRollUp(live: nil, reduceMotion: false, voiceOver: false) { _ in asked = true; return true })
+        XCTAssertFalse(asked, "40 m to go: the map is not asked")
+        model.scrub(pointAt: 5)
+        let revision = model.rulerInteractionRevision
+        let pose = model.renderPose
+        let requests = model.rollUpLiveRequest
+        XCTAssertFalse(model.beginRollUp(live: nil, reduceMotion: false, voiceOver: false) { _ in false },
+                       "Too far to read at city scale")
+        XCTAssertFalse(model.beginRollUp(live: nil, reduceMotion: true, voiceOver: false))
+        XCTAssertNil(model.rollUp)
+        XCTAssertTrue(model.isBrowsing)
+        XCTAssertEqual(model.selectedIndex, 5)
+        XCTAssertEqual(model.renderPose, pose)
+        XCTAssertEqual(model.rulerInteractionRevision, revision, "Nothing about the ruler changes")
+        XCTAssertEqual(model.rollUpLiveRequest, requests)
+        model.returnToLive()
+        XCTAssertFalse(model.isBrowsing)
+        XCTAssertNil(model.renderPose)
+        XCTAssertEqual(model.rulerStep, 1)
+    }
+}
