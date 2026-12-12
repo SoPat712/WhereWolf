@@ -413,6 +413,99 @@ final class ReplayTimeline {
     }
 }
 
+// Live from history can first roll the marker up the recorded track from the needle to the newest fix. Only a
+// stretch that reads well qualifies: the phone's own fixes in one continuous piece, long enough to see.
+struct ReplayRollUp: Equatable {
+    static let minimumDistance: CLLocationDistance = 50
+    // The stretch and the live location must fit at city scale or closer.
+    static let maximumCameraDistance: CLLocationDistance = 40_000
+    // A silence as long as Coverage's gap that ends this far away is a gap in the track, not a pause.
+    static let silenceJump: CLLocationDistance = 1_000
+    static let renderWait: TimeInterval = 0.6
+    static let shrinkDuration: TimeInterval = 0.3
+
+    // Source position of the needle, the newest fix, and the corrected distance between them.
+    let start: Double
+    let end: Int
+    let distance: CLLocationDistance
+    let duration: TimeInterval
+    private let base: Int
+    // Corrected distance from `points[base]` to `points[base + k]`.
+    private let cumulative: [Double]
+
+    var range: ClosedRange<Int> { base...end }
+
+    static func fits(cameraDistance: CLLocationDistance) -> Bool {
+        cameraDistance.isFinite && cameraDistance > 0 && cameraDistance <= maximumCameraDistance
+    }
+
+    // 1 s for a short stretch, growing with the square root of its distance to 2 s at 20 km.
+    static func duration(distance: CLLocationDistance) -> TimeInterval {
+        1 + min(1, sqrt(max(0, distance) / 20_000))
+    }
+
+    static func plan(points: [RecordedLocation], from position: Double, timeline: ReplayTimeline,
+                     breaks: IndexSet = [], phoneStart: Date? = nil,
+                     reduceMotion: Bool, voiceOver: Bool) -> ReplayRollUp? {
+        guard !reduceMotion, !voiceOver, points.count > 1, position.isFinite else { return nil }
+        let end = points.count - 1
+        let start = min(Double(end), max(0, position))
+        let base = Int(floor(start))
+        // At least two fixes from the needle on: the marker sits between two fixes when the position is fractional.
+        guard end - Int(ceil(start)) >= 1 else { return nil }
+        if let phoneStart {
+            let fraction = start - Double(base)
+            let needle = points[base].timestamp.addingTimeInterval(
+                points[base + 1].timestamp.timeIntervalSince(points[base].timestamp) * fraction)
+            guard needle >= phoneStart else { return nil }
+        }
+        guard !breaks.intersects(integersIn: (base + 1)..<(end + 1)) else { return nil }
+        for index in base..<end
+        where points[index + 1].timestamp.timeIntervalSince(points[index].timestamp) >= CoverageReport.gapThreshold
+            && ReplayTimeline.distance(points[index], points[index + 1]) > silenceJump {
+            return nil
+        }
+        let cumulative = (base...end).map { timeline.distance(from: base, through: $0) }
+        let distance = cumulative[cumulative.count - 1] - cumulative[1] * (start - Double(base))
+        guard distance >= minimumDistance else { return nil }
+        return ReplayRollUp(start: start, end: end, distance: distance, duration: duration(distance: distance),
+                            base: base, cumulative: cumulative)
+    }
+
+    // Eased in and out over the duration.
+    func position(at elapsed: TimeInterval) -> Double {
+        let t = duration > 0 ? min(1, max(0, elapsed / duration)) : 1
+        return position(progress: t * t * (3 - 2 * t))
+    }
+
+    // Progress counts fixes and corrected distance equally, so the marker keeps moving on a drive and the ruler
+    // keeps moving through a stop: neither stalls, and neither jumps.
+    func position(progress: Double) -> Double {
+        guard progress < 1 else { return Double(end) }
+        guard progress > 0 else { return start }
+        let span = Double(end) - start
+        let origin = distance(at: start)
+        func measure(_ x: Double) -> Double {
+            0.5 * (x - start) / span + (distance > 0 ? 0.5 * (distance(at: x) - origin) / distance : 0.5 * (x - start) / span)
+        }
+        var lower = base + 1, upper = end
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if measure(Double(middle)) >= progress { upper = middle } else { lower = middle + 1 }
+        }
+        let left = lower == base + 1 ? start : Double(lower - 1)
+        let low = measure(left), high = measure(Double(lower))
+        guard high > low else { return Double(lower) }
+        return min(Double(end), left + (Double(lower) - left) * (progress - low) / (high - low))
+    }
+
+    private func distance(at position: Double) -> Double {
+        let offset = min(cumulative.count - 1, max(0, Int(floor(position)) - base))
+        guard offset + 1 < cumulative.count else { return cumulative[offset] }
+        return cumulative[offset] + (cumulative[offset + 1] - cumulative[offset]) * (position - Double(base + offset))
+    }
+}
+
 enum ReplayCameraFocus: Equatable {
     case point
     case trail

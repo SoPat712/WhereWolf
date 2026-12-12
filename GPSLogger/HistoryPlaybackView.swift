@@ -129,6 +129,23 @@ final class HistoryPlaybackModel {
     private(set) var highlightedTrip: ClosedRange<Date>?
     // The photo opened from Insights, shown as a card on the Tracker map until Live, a trip or other navigation.
     private(set) var pinnedPhoto: HistoryPinnedPhoto?
+    // Live from history first rolls the marker up the recorded track to now when the stretch reads well: the map
+    // fits it, then the marker runs it and shrinks into the live dot. Presentation only, observed per phase.
+    struct RollUp: Equatable {
+        enum Phase: Equatable { case fitting, rolling, landing }
+        let id: Int
+        let plan: ReplayRollUp
+        let live: ReplayCoordinate?
+        var phase: Phase
+    }
+    enum RollUpEvent: Equatable { case rendered(Int), unrendered(Int), landed(Int) }
+    private(set) var rollUp: RollUp?
+    // Asks the view for the normal Live return when a roll gives way to it.
+    private(set) var rollUpLiveRequest = 0
+    @ObservationIgnored private var rollUpLink: CADisplayLink?
+    @ObservationIgnored private var rollUpStart: CFTimeInterval?
+    @ObservationIgnored private var rollUpWatchdog: DispatchWorkItem?
+    @ObservationIgnored private var rollUpCount = 0
     private(set) var navigationRequest: HistoryNavigationRequest?
     // Observed: the map shows a loading capsule while a requested moment's history is still arriving.
     private(set) var navigationPending = false
@@ -194,6 +211,7 @@ final class HistoryPlaybackModel {
         let step = snapping ? rulerDetents.nearestStep(to: step) : min(rulerDetents.steps[0], max(1, step))
         rulerFrameRange = nil
         guard rulerStep != step else { return }
+        stopRollUp()
         cameraIntentRevision &+= 1
         rulerStep = step
         refreshReplayFrame()
@@ -237,6 +255,7 @@ final class HistoryPlaybackModel {
     // and fitting the part of a week recorded so far showed a single day under the week's crumb. All takes
     // twice the needle's longer side of history, so the far end reaches the ruler's edge.
     func zoomRuler(to stretch: HistoryRulerStretch) {
+        stopRollUp()
         guard rulerPointCount > 1, let frame = stretch.frame else {
             fitRuler(stretch)
             return
@@ -485,7 +504,7 @@ final class HistoryPlaybackModel {
         if flights != snapshot.stopNames.flights { flights = snapshot.stopNames.flights }
         if consumerActive { requestPhoneStopNames() }
         guard changedSource, consumerActive else { completion?(); return }
-        if snapshot.firstDay == nil { interruptRuler(); stopPlayback(); pendingPlay = false }
+        if snapshot.firstDay == nil { cancelRollUp(); interruptRuler(); stopPlayback(); pendingPlay = false }
         reloadQueuedHistory()
         // Pages arrive faster than a long history projects. Restarting the build for each one showed nothing
         // until the download stopped, so the build in flight publishes and the newest snapshot follows it.
@@ -580,6 +599,15 @@ final class HistoryPlaybackModel {
                 }), snapshotRevision: snapshotRevision, stopNames: snapshot.stopNames)
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == self.serverGeneration else { return }
+                // New points shift the indices a roll runs along, so it gives way to the normal Live return.
+                if self.rollUp != nil, self.consumerActive, !self.isRulerInteracting {
+                    if result.points.count == self.points.count, result.points.first?.id == self.points.first?.id,
+                       result.points.last?.id == self.points.last?.id {
+                        self.pendingServerResult = result
+                        return
+                    }
+                    self.cancelRollUp()
+                }
                 if self.isRulerInteracting || self.isPlaying || !self.consumerActive { self.pendingServerResult = result }
                 else { self.publishServerResult(result) }
             }
@@ -856,6 +884,7 @@ final class HistoryPlaybackModel {
             serverRequestWork?.cancel(); serverRequestWork = nil; serverDemand = nil; lastServerNeedle = nil
             serverHistory?.cancelPointRequests()
             serverHistory?.cancelTrackRequests()
+            cancelRollUp()
 
             scheduledLandmarkRebuild?.cancel()
             scheduledLandmarkRebuild = nil
@@ -869,7 +898,7 @@ final class HistoryPlaybackModel {
             needsReload = true
             return
         }
-        guard !isRulerInteracting, !isPlaying else {
+        guard !isRulerInteracting, !isPlaying, rollUp == nil else {
             needsReload = true
             return
         }
@@ -890,7 +919,7 @@ final class HistoryPlaybackModel {
                 self.needsFullSnapshot = self.needsFullSnapshot || fullSnapshot
                 return
             }
-            guard !self.isRulerInteracting, !self.isPlaying else {
+            guard !self.isRulerInteracting, !self.isPlaying, self.rollUp == nil else {
                 self.loading = false
                 self.needsReload = true
                 self.needsFullSnapshot = self.needsFullSnapshot || fullSnapshot
@@ -1115,7 +1144,7 @@ final class HistoryPlaybackModel {
     }
 
     private func flushDeferredReload() {
-        guard consumerActive, !isRulerInteracting, !isPlaying, !loading, !expiring else { return }
+        guard consumerActive, !isRulerInteracting, !isPlaying, rollUp == nil, !loading, !expiring else { return }
         publishNamedLandmarks()
         if let result = pendingServerResult { pendingServerResult = nil; publishServerResult(result) }
         if needsReload || needsFullSnapshot {
@@ -1139,6 +1168,8 @@ final class HistoryPlaybackModel {
     }
 
     func expireOldPoints() {
+        // Expiry shifts every index; a roll lasts two seconds, and the next minute's check catches up.
+        guard rollUp == nil else { return }
         expireOldPoints(force: false)
     }
 
@@ -1234,6 +1265,7 @@ final class HistoryPlaybackModel {
     }
 
     func beginRulerInteraction() {
+        stopRollUp()
         cameraIntentRevision &+= 1
         cancelNavigationRequest()
         rulerFrameRange = nil
@@ -1365,6 +1397,7 @@ final class HistoryPlaybackModel {
     }
 
     private func interruptRuler() {
+        stopRollUp()
         stopScrubPresentation()
         rulerFrameRange = nil
         replayFrameGeneration &+= 1
@@ -1395,6 +1428,132 @@ final class HistoryPlaybackModel {
         requestServerDays()
     }
 
+    // The stretch a roll up to Live would run from the needle, or nil when Live should return as it always has.
+    func rollUpPlan(reduceMotion: Bool = UIAccessibility.isReduceMotionEnabled,
+                    voiceOver: Bool = UIAccessibility.isVoiceOverRunning) -> ReplayRollUp? {
+        guard isBrowsing, consumerActive, !navigationPending, !awaitingHistory, rulerHold == nil,
+              let pose = storedRenderPose else { return nil }
+        return ReplayRollUp.plan(points: points, from: pose.position, timeline: timeline, breaks: routeBreaks,
+                                 phoneStart: serverRuler?.phoneStart, reduceMotion: reduceMotion, voiceOver: voiceOver)
+    }
+
+    // Starts a roll when the stretch qualifies and `fits` accepts its fixes and the live location on the map. The
+    // map then fits them and reports through `receiveRollUp`; the marker stays at the needle until it does.
+    @discardableResult
+    func beginRollUp(live: ReplayCoordinate?, reduceMotion: Bool = UIAccessibility.isReduceMotionEnabled,
+                     voiceOver: Bool = UIAccessibility.isVoiceOverRunning,
+                     fits: ([CLLocationCoordinate2D]) -> Bool = { _ in true }) -> Bool {
+        stopRollUp()
+        guard let plan = rollUpPlan(reduceMotion: reduceMotion, voiceOver: voiceOver) else { return false }
+        guard fits(points[plan.range].map(\.coordinate) + (live.map { [$0.coordinate] } ?? [])) else { return false }
+        stopPlayback()
+        pendingPlay = false
+        interruptRuler()
+        rollUpCount &+= 1
+        rollUp = RollUp(id: rollUpCount, plan: plan, live: live, phase: .fitting)
+        // The fit's flight lasts at most two seconds, then the render wait; a map that never reports gives way.
+        watchRollUp(for: 3.5)
+        return true
+    }
+
+    func receiveRollUp(_ event: RollUpEvent) {
+        guard var roll = rollUp else { return }
+        switch event {
+        case .rendered(let id):
+            guard roll.id == id, roll.phase == .fitting else { return }
+            guard consumerActive, !UIAccessibility.isReduceMotionEnabled else { cancelRollUp(); return }
+            rollUpWatchdog?.cancel()
+            rollUpWatchdog = nil
+            roll.phase = .rolling
+            rollUp = roll
+            startRollUpLink()
+        case .unrendered(let id):
+            guard roll.id == id, roll.phase == .fitting else { return }
+            cancelRollUp()
+        case .landed(let id):
+            guard roll.id == id, roll.phase == .landing else { return }
+            cancelRollUp()
+        }
+    }
+
+    // Stops a roll where the marker is, leaving the needle there to browse from.
+    func stopRollUp() {
+        rollUpWatchdog?.cancel()
+        rollUpWatchdog = nil
+        guard rollUp != nil else { return }
+        stopRollUpLink()
+        rollUp = nil
+        // Reloads and publications waited for the roll; they follow it.
+        DispatchQueue.main.async { [weak self] in self?.flushDeferredReload() }
+    }
+
+    // Gives way to the normal Live return.
+    private func cancelRollUp() {
+        guard rollUp != nil else { return }
+        stopRollUp()
+        rollUpLiveRequest &+= 1
+    }
+
+    private func watchRollUp(for seconds: TimeInterval) {
+        rollUpWatchdog?.cancel()
+        guard let id = rollUp?.id else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.rollUp?.id == id else { return }
+            self.cancelRollUp()
+        }
+        rollUpWatchdog = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    private func startRollUpLink() {
+        stopRollUpLink()
+        let target = HistoryRollUpFrameTarget(model: self)
+        let link = CADisplayLink(target: target, selector: #selector(HistoryRollUpFrameTarget.frame(_:)))
+        let screen = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first(where: { $0.activationState == .foregroundActive })?.screen
+        let maximum = Float(screen?.maximumFramesPerSecond ?? 60)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, maximum), maximum: maximum, preferred: maximum)
+        link.add(to: .main, forMode: .common)
+        rollUpLink = link
+    }
+
+    private func stopRollUpLink() {
+        rollUpStart = nil
+        guard let rollUpLink else { return }
+        rollUpLink.invalidate()
+        self.rollUpLink = nil
+        // SwiftUI may not have seen the last frames.
+        withMutation(keyPath: \.playbackTime) {}
+        withMutation(keyPath: \.renderPose) {}
+        withMutation(keyPath: \.rulerTime) {}
+        withMutation(keyPath: \.playbackFraction) {}
+    }
+
+    // Each frame takes playback's path: the map and ruler follow `poseChannel`, and SwiftUI hears only of a new
+    // point or minute. The clock starts on the first frame.
+    func advanceRollUpFrame(at timestamp: CFTimeInterval) {
+        guard var roll = rollUp, roll.phase == .rolling else { stopRollUpLink(); return }
+        guard consumerActive, roll.plan.end == points.count - 1, !UIAccessibility.isReduceMotionEnabled else {
+            cancelRollUp()
+            return
+        }
+        let start = rollUpStart ?? timestamp
+        rollUpStart = start
+        let elapsed = timestamp - start
+        let position = roll.plan.position(at: elapsed)
+        let index = min(points.count - 1, max(0, Int(floor(position))))
+        quietFrames = true
+        showPlaybackPosition(index: index, fraction: position - Double(index))
+        quietFrames = false
+        if let storedRenderPose { poseChannel.send(.init(pose: storedRenderPose, accuracy: playbackAccuracy)) }
+        guard elapsed >= roll.plan.duration else { return }
+        stopRollUpLink()
+        roll.phase = .landing
+        rollUp = roll
+        // The map shrinks the marker into the live dot and reports; without it, Live follows anyway.
+        watchRollUp(for: ReplayRollUp.shrinkDuration + 1)
+    }
+
     func select(_ index: Int) {
         if !publishingServerResult { cameraIntentRevision &+= 1 }
         cancelNavigationRequest()
@@ -1422,6 +1581,7 @@ final class HistoryPlaybackModel {
     }
 
     func goTo(_ time: Date) {
+        stopRollUp()
         if let ruler = serverRuler {
             if time >= ruler.phoneStart, let index = landmarks.nearestPoint(to: time, pointCount: points.count) {
                 scrub(pointAt: index)
@@ -1444,6 +1604,7 @@ final class HistoryPlaybackModel {
     }
 
     func navigate(to request: HistoryNavigationRequest, waitForServer: Bool = false) {
+        stopRollUp()
         cancelNavigationRequest()
         navigationRequest = request
         navigationPending = true
@@ -1554,6 +1715,7 @@ final class HistoryPlaybackModel {
     }
 
     func togglePlayback() {
+        stopRollUp()
         if serverRuler != nil, !isPlaying {
             if serverResolution != .points { setRulerStep(1) }
             requestServerDays()
@@ -1829,6 +1991,16 @@ private final class HistoryScrubFrameTarget: NSObject {
 }
 
 @MainActor
+private final class HistoryRollUpFrameTarget: NSObject {
+    weak var model: HistoryPlaybackModel?
+    init(model: HistoryPlaybackModel) { self.model = model }
+    @objc func frame(_ link: CADisplayLink) {
+        guard let model else { link.invalidate(); return }
+        model.advanceRollUpFrame(at: link.timestamp)
+    }
+}
+
+@MainActor
 private final class HistoryPlaybackFrameTarget: NSObject {
     private weak var model: HistoryPlaybackModel?
 
@@ -2061,6 +2233,8 @@ struct HistoryRuler: View {
     var metric: Bool? = nil
     var opensGoTo = false
     var trips: [ClosedRange<Date>] = []
+    // The Live chip alone may roll up to Live; a drag or fling to the Live edge returns as `onLive` does.
+    var onLiveButton: (() -> Void)? = nil
 
     @State private var liveEdge = Date()
     @State private var interactionPointCount = 0
@@ -2165,7 +2339,7 @@ struct HistoryRuler: View {
             // Live shows the plain ruler; the scale and the way back arrive with history.
             if historyChips {
                 scaleMenu(compact: compactScale).transition(.opacity)
-                Button(action: onLive) {
+                Button(action: onLiveButton ?? onLive) {
                     HStack(spacing: 4) {
                         Image(systemName: "location.fill").font(.system(size: 10, weight: .semibold))
                         Text("Live")

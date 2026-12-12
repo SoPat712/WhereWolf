@@ -118,6 +118,7 @@ struct WhereWolfRootView: View {
         .onChange(of: camera.followsUserLocation) { _, follows in
             if follows, history.isBrowsing { history.returnToLive() }
         }
+        .onChange(of: history.rollUpLiveRequest) { _, _ in returnToLive() }
         .onChange(of: HistoryCameraFocus(center: history.cameraCenter, navigation: history.rulerNavigationRevision)) { previous, focus in
             // Shelf navigation supplies an explicit native flight; an outer camera write would jump ahead of it.
             guard previous.navigation == focus.navigation else { return }
@@ -274,7 +275,7 @@ struct WhereWolfRootView: View {
 
     private var panelContent: some View {
         DrawerPages(selection: mapTab) {
-            TrackerView(history: history, onLive: returnToLive, shown: mapTab == 0)
+            TrackerView(history: history, onLive: returnToLive, onLiveButton: rollUpToLive, shown: mapTab == 0)
         } trip: {
             TripView(camera: $camera, trip: $trip, historyStart: history.landmarks.timestamps.first,
                      onShowTrip: showTrip, shown: mapTab == 1)
@@ -409,10 +410,12 @@ struct WhereWolfRootView: View {
             } else if camera.followsUserLocation {
                 camera = .userLocation(followsHeading: camera.followsUserHeading, fallback: .camera(restored))
             }
-        })
+        }, replayRollUp: mapTab == 0 ? history.rollUp : nil, onRollUp: history.receiveRollUp)
     }
 
     private func stopFollowing() {
+        // A map gesture stops a roll up to Live where the marker is.
+        if mapTab == 0 { history.stopRollUp() }
         if mapTab == 0, history.isBrowsing {
             replayCameraFree = true
             replayOverview = false
@@ -425,6 +428,7 @@ struct WhereWolfRootView: View {
 
     private func cameraChanged(_ current: MapCamera, byUser: Bool) {
         if byUser {
+            if mapTab == 0 { history.stopRollUp() }
             if mapTab == 0, history.isBrowsing { replayCameraFree = true }
             replayOverview = false
             mapPanned(current)
@@ -508,6 +512,7 @@ struct WhereWolfRootView: View {
 
     private func applyCameraResult(_ result: MapZoomResult) {
         if mapTab == 0, history.isBrowsing {
+            history.stopRollUp()
             let scaleZoom = rulerOwnsCamera
             if !scaleZoom { replayCameraDistance = result.camera.distance }
             replayCameraFree = !result.replayFollowing
@@ -524,6 +529,7 @@ struct WhereWolfRootView: View {
 
     private func locationButtonPressed() {
         if mapTab == 0, history.isBrowsing {
+            history.stopRollUp()
             let overview = locationButtonShowsOverview
             if replayCameraFree, !overview, history.rulerZoom == nil, let map = drawerGeometry.readMap?() {
                 replayCameraDistance = map.camera.centerCoordinateDistance
@@ -617,6 +623,25 @@ struct WhereWolfRootView: View {
             let duration = camera.followsUserLocation ? 0.65 : 0.32
             withAnimation(.easeInOut(duration: duration)) { camera = target }
         }
+    }
+
+    // The Live chip rolls the marker up the recorded track to now when the stretch reads well: the map fits it with
+    // the live location, waits for a fully rendered map, and the marker runs it into the live dot. Otherwise, and when
+    // tapped again during a roll, Live returns at once.
+    private func rollUpToLive() {
+        guard history.rollUp == nil, selection == 0, mapTab == 0, scenePhase == .active,
+              let map = drawerGeometry.readMap?() else {
+            returnToLive()
+            return
+        }
+        let live = GLManager.shared()?.lastLocation.map { ReplayCoordinate($0.coordinate) }
+        guard history.beginRollUp(live: live, fits: { NativeMapSurface.rollUpFits($0, on: map) }) else {
+            returnToLive()
+            return
+        }
+        replayCameraFree = false
+        replayOverview = true
+        replayCameraAction &+= 1
     }
 
     private func returnToLive() {

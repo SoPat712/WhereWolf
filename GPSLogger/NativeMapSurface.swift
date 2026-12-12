@@ -378,6 +378,10 @@ struct NativeMapSurface: UIViewRepresentable {
     var onRotationChange: (Bool) -> Void = { _ in }
     var onRulerCameraRestore: (MapCamera, CLLocationDistance) -> Void = { _, _ in }
     var previewOffline = false
+    // A roll up to Live: the overview fits its stretch and the live location, the map reports once that fit has
+    // landed and rendered, and the marker shrinks into the live dot when the model reaches the newest fix.
+    var replayRollUp: HistoryPlaybackModel.RollUp? = nil
+    var onRollUp: (HistoryPlaybackModel.RollUpEvent) -> Void = { _ in }
 
     @MainActor static func setDrawerTop(_ value: CGFloat, on map: MKMapView) {
         guard let map = map as? AttributionMapView else { return }
@@ -439,6 +443,14 @@ struct NativeMapSurface: UIViewRepresentable {
 
     @MainActor static func replayOverviewDistance(on map: MKMapView) -> CLLocationDistance? {
         (map.delegate as? Coordinator)?.replayOverviewCamera(on: map)?.distance
+    }
+
+    // A roll reads at city scale or closer: its fixes and the live location fit the clear area within 40 km.
+    @MainActor static func rollUpFits(_ coordinates: [CLLocationCoordinate2D], on map: MKMapView) -> Bool {
+        guard let camera = ReplayOverviewFit.camera(for: coordinates, on: map, clearRect: replayClearRect(on: map)) else {
+            return false
+        }
+        return ReplayRollUp.fits(cameraDistance: camera.distance)
     }
 
     @MainActor static func replayClearRect(on map: MKMapView) -> CGRect {
@@ -509,6 +521,7 @@ struct NativeMapSurface: UIViewRepresentable {
         coordinator.stopReplayArrivals()
         coordinator.stopRouteSettle()
         coordinator.stopHeadingMode()
+        coordinator.stopRollUp()
         coordinator.clearMapContact()
         map.showsUserLocation = false
         map.delegate = nil
@@ -577,8 +590,15 @@ struct NativeMapSurface: UIViewRepresentable {
         private var replayCoverageExpiry: DispatchWorkItem?
         private var replayCoverageDeadline: TimeInterval?
         private var replayCoverageGeneration = 0
-        private var overviewFit: (route: ObjectIdentifier, highlight: ClosedRange<Int>?, bounds: CGRect, clear: CGRect,
-                                  heading: CLLocationDirection, pitch: CGFloat, type: MKMapType, camera: MapCamera)?
+        private var overviewFit: (route: ObjectIdentifier, highlight: ClosedRange<Int>?, rollUp: Int?, bounds: CGRect,
+                                  clear: CGRect, heading: CLLocationDirection, pitch: CGFloat, type: MKMapType,
+                                  camera: MapCamera)?
+        // The roll's fit has landed; it starts once MapKit has fully drawn a render under way or begun since.
+        private var rollUpRenderWait: (id: Int, began: Bool, work: DispatchWorkItem)?
+        private var mapRendering = false
+        private var rollUpShrink: (id: Int, start: TimeInterval, from: CLLocationCoordinate2D, to: CLLocationCoordinate2D,
+                                   finished: Bool)?
+        private var rollUpShrinkLink: CADisplayLink?
         private var overviewViewport: (bounds: CGRect, safeArea: UIEdgeInsets)?
         private(set) var holdsCameraForPublication = false
         private var publicationCameraCoordinate: CLLocationCoordinate2D?
@@ -826,6 +846,14 @@ struct NativeMapSurface: UIViewRepresentable {
             self.parent = parent
             attachRulerScaleChannel(parent.rulerScaleChannel)
             attachReplayPoseChannel(parent.replayPoseChannel)
+            if let wait = rollUpRenderWait, wait.id != parent.replayRollUp?.id || parent.replayRollUp?.phase != .fitting {
+                cancelRollUpRenderWait()
+            }
+            // A finished shrink holds the marker in the dot until Live removes it in the next update.
+            if let shrink = rollUpShrink, shrink.id != parent.replayRollUp?.id,
+               !shrink.finished || parent.replayRollUp != nil || !parent.replayActive {
+                stopRollUp()
+            }
             if cameraAction { rulerRestoreGeneration &+= 1 }
             guard let map else { return }
             CATransaction.begin()
@@ -877,6 +905,9 @@ struct NativeMapSurface: UIViewRepresentable {
                 }
             }
             markerOrigin = nil
+            if let roll = parent.replayRollUp, roll.phase == .landing, rollUpShrink?.id != roll.id {
+                startRollUpShrink(roll, on: map)
+            }
             updateHeadingMode(on: map)
             if visible && !wasVisible { viewportChanged(on: map) }
             alignMarkers(on: map)
@@ -1488,7 +1519,7 @@ struct NativeMapSurface: UIViewRepresentable {
                 if let destination {
                     // An opened trip can be far away, so the map flies out and back in to show it.
                     var trip = false
-                    if case .overview = next { trip = parent.replayFitRange != nil }
+                    if case .overview = next { trip = parent.replayFitRange != nil || parent.replayRollUp != nil }
                     startCameraTransition(to: destination, on: map, flight: trip, clockOnFirstFrame: trip)
                     if trip, let origin = markerOrigin, let selectedPoint {
                         markerGlide = (origin.coordinate, origin.live, origin.live ? 0 : 1)
@@ -2038,6 +2069,7 @@ struct NativeMapSurface: UIViewRepresentable {
                 let overview = parent.replayOverview
                 let wasZooming = cameraZooming || cameraFlight
                 stopCameraTransition()
+                if overview, let roll = parent.replayRollUp, roll.phase == .fitting { beginRollUpRenderWait(roll.id) }
                 if wasZooming {
                     anchorCoordinate = focusCoordinate
                     correctionsRemaining = focusCoordinate == nil ? 0 : 6
@@ -2057,13 +2089,15 @@ struct NativeMapSurface: UIViewRepresentable {
             let highlight = parent.replayFitRange.flatMap { range in
                 range.upperBound < route.coordinates.count ? range : nil
             }
-            if let fit = overviewFit, fit.route == identity, fit.highlight == highlight, fit.bounds == map.bounds,
-               fit.clear == clear, fit.heading == map.camera.heading, fit.pitch == map.camera.pitch,
-               fit.type == map.mapType { return fit.camera }
-            // An opened trip fits only its own fixes.
-            let coordinates = highlight.map { Array(route.coordinates[$0]) } ?? parent.replayFrame?.coordinates ?? route.coordinates
+            let roll = parent.replayRollUp.flatMap { $0.plan.end < route.coordinates.count ? $0 : nil }
+            if let fit = overviewFit, fit.route == identity, fit.highlight == highlight, fit.rollUp == roll?.id,
+               fit.bounds == map.bounds, fit.clear == clear, fit.heading == map.camera.heading,
+               fit.pitch == map.camera.pitch, fit.type == map.mapType { return fit.camera }
+            // A roll fits its stretch and the live location it ends at; an opened trip fits only its own fixes.
+            let coordinates = roll.map { Array(route.coordinates[$0.plan.range]) + ($0.live.map { [$0.coordinate] } ?? []) }
+                ?? highlight.map { Array(route.coordinates[$0]) } ?? parent.replayFrame?.coordinates ?? route.coordinates
             guard let camera = ReplayOverviewFit.camera(for: coordinates, on: map, clearRect: clear) else { return nil }
-            overviewFit = (identity, highlight, map.bounds, clear, map.camera.heading, map.camera.pitch,
+            overviewFit = (identity, highlight, roll?.id, map.bounds, clear, map.camera.heading, map.camera.pitch,
                            map.mapType, camera)
             return camera
         }
@@ -2504,12 +2538,91 @@ struct NativeMapSurface: UIViewRepresentable {
         }
 
         func mapViewWillStartRenderingMap(_ mapView: MKMapView) {
+            mapRendering = true
+            rollUpRenderWait?.began = true
             replayDisplay?.renderingBegan()
         }
 
         func mapViewDidFinishRenderingMap(_ mapView: MKMapView, fullyRendered: Bool) {
+            mapRendering = false
             replayDisplay?.renderingFinished(fullyRendered: fullyRendered)
+            if let wait = rollUpRenderWait, wait.began, fullyRendered {
+                wait.work.cancel()
+                rollUpRenderWait = nil
+                let report = parent.onRollUp
+                DispatchQueue.main.async { report(.rendered(wait.id)) }
+            }
             alignMarkers(on: mapView)
+        }
+
+        // A render already under way at landing counts: MapKit carries one render through a camera move and finishes
+        // it on what the landed camera shows. Without a fully rendered map in time, the roll gives way to Live.
+        private func beginRollUpRenderWait(_ id: Int) {
+            cancelRollUpRenderWait()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.rollUpRenderWait?.id == id else { return }
+                self.rollUpRenderWait = nil
+                self.parent.onRollUp(.unrendered(id))
+            }
+            rollUpRenderWait = (id, mapRendering, work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + ReplayRollUp.renderWait, execute: work)
+        }
+
+        private func cancelRollUpRenderWait() {
+            rollUpRenderWait?.work.cancel()
+            rollUpRenderWait = nil
+        }
+
+        // The marker shrinks into the live dot, the reverse of an opened trip's marker growing out of it.
+        private func startRollUpShrink(_ roll: HistoryPlaybackModel.RollUp, on map: MKMapView) {
+            stopRollUp()
+            guard let selectedPoint, parent.sceneVisible, parent.pageActive else {
+                let report = parent.onRollUp
+                DispatchQueue.main.async { report(.landed(roll.id)) }
+                return
+            }
+            let from = selectedPoint.coordinate
+            rollUpShrink = (roll.id, CACurrentMediaTime(), from, roll.live?.coordinate ?? from, false)
+            markerGlide = (from, true, 1)
+            let target = CameraFrameTarget(coordinator: self, kind: .rollUp)
+            let link = CADisplayLink(target: target, selector: #selector(CameraFrameTarget.frame(_:)))
+            let maximum = Float(map.window?.windowScene?.screen.maximumFramesPerSecond ?? 60)
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, maximum), maximum: maximum, preferred: maximum)
+            link.add(to: .main, forMode: .common)
+            rollUpShrinkLink = link
+        }
+
+        fileprivate func advanceRollUpShrink(at time: TimeInterval) {
+            guard let map, var shrink = rollUpShrink, !shrink.finished, let selectedPoint,
+                  parent.sceneVisible, parent.pageActive else {
+                rollUpShrinkLink?.invalidate()
+                rollUpShrinkLink = nil
+                return
+            }
+            let t = min(1, max(0, (time - shrink.start) / ReplayRollUp.shrinkDuration))
+            let eased = t * t * (3 - 2 * t)
+            markerGlide = (shrink.from, true, 1 - t)
+            UIView.performWithoutAnimation {
+                selectedPoint.coordinate = ReplayCoordinate(shrink.from)
+                    .interpolated(to: ReplayCoordinate(shrink.to), fraction: eased).coordinate
+            }
+            alignMarkers(on: map)
+            guard t == 1 else { return }
+            rollUpShrinkLink?.invalidate()
+            rollUpShrinkLink = nil
+            shrink.finished = true
+            rollUpShrink = shrink
+            let report = parent.onRollUp
+            DispatchQueue.main.async { report(.landed(shrink.id)) }
+        }
+
+        func stopRollUp() {
+            cancelRollUpRenderWait()
+            rollUpShrinkLink?.invalidate()
+            rollUpShrinkLink = nil
+            guard rollUpShrink != nil else { return }
+            rollUpShrink = nil
+            endMarkerGlide()
         }
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
@@ -2617,7 +2730,7 @@ struct NativeMapSurface: UIViewRepresentable {
 
 @MainActor
 private final class CameraFrameTarget: NSObject {
-    enum Kind { case camera, live, heading }
+    enum Kind { case camera, live, heading, rollUp }
     private weak var coordinator: NativeMapSurface.Coordinator?
     private let kind: Kind
 
@@ -2632,6 +2745,7 @@ private final class CameraFrameTarget: NSObject {
         case .camera: coordinator.advanceCameraTransition(at: link.timestamp)
         case .live: coordinator.advanceLiveLocation(at: link.timestamp)
         case .heading: coordinator.advanceMapHeading(at: link.timestamp)
+        case .rollUp: coordinator.advanceRollUpShrink(at: link.timestamp)
         }
     }
 }
