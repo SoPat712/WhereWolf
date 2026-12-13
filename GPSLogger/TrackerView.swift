@@ -261,20 +261,30 @@ struct TrackerSpeedometer: View {
 
     private var displayedSpeed: String { speedValue.map(String.init) ?? "–" }
 
-    // A disc as wide as the control column beneath it, holding the number and its unit: a label naming the
-    // speed told nothing the number did not, and a tall capsule crowded the text into its round ends. Replay
-    // tints the number, since the status panel beside it says what is playing.
+    // A speed limit sign as wide as the control column beneath it: SPEED, the number and its unit inside a thin
+    // inset border, on a rounded rectangle tall enough that its corners leave the text alone. A capsule crowded
+    // the label into its round ends, and a disc read as a dial. Replay tints the number, since the status panel
+    // beside it says what is playing.
     var body: some View {
-        VStack(spacing: -3) {
+        VStack(spacing: -2) {
+            Text("SPEED")
+                .font(.system(size: 8, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(.secondary)
             SlidingSpeedReadout(value: speedValue, animated: !reduceMotion, color: isReplaying ? .tintColor : .label)
-                .frame(width: MapChrome.width - 10, height: 28)
+                .frame(width: MapChrome.width - 12, height: 30)
             Text(bridge.speedUnit)
-                .font(.system(size: 9, weight: .semibold))
+                .font(.system(size: 8, weight: .semibold))
                 .tracking(0.3)
                 .foregroundStyle(.secondary)
         }
-        .frame(width: MapChrome.width, height: MapChrome.width)
-        .glassPanel(cornerRadius: MapChrome.width / 2)
+        .frame(width: MapChrome.width, height: MapChrome.speedometerHeight)
+        .overlay {
+            RoundedRectangle(cornerRadius: MapChrome.speedometerRadius - 4, style: .continuous)
+                .strokeBorder(.primary.opacity(0.5), lineWidth: 1.5)
+                .padding(4)
+        }
+        .glassPanel(cornerRadius: MapChrome.speedometerRadius)
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(isReplaying ? "Recorded" : "Current") speed \(displayedSpeed) \(bridge.speedUnit)")
@@ -329,7 +339,7 @@ struct ReplayStatusOverlay: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: MapChrome.replayStatusWidth, minHeight: height)
-        .glassPanel(cornerRadius: MapChrome.width / 2)
+        .glassPanel(cornerRadius: MapChrome.speedometerRadius)
         .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(status))
