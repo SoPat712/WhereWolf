@@ -357,6 +357,9 @@ enum MapChrome {
     static let width: CGFloat = 52
     static let edge: CGFloat = 14
     static let topInset: CGFloat = 6
+    // The speedometer is a speed limit sign; the replay panel beside it shares its corners.
+    static let speedometerHeight: CGFloat = 68
+    static let speedometerRadius: CGFloat = 12
     static let attributionHeight: CGFloat = 44
     static let attributionGap: CGFloat = 8
     // The replay panel shares the speedometer's row, stopping short of the top-left credit and Legal link.
