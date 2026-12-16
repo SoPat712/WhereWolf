@@ -1160,6 +1160,7 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertFalse(self.manager.sendInProgress);
 }
 - (void)testOwntracksResponseRemovesOnlyTheSentPointAfterModeChanges {
+    self.manager.loggingMode = kGLLoggingModeOwntracks;
     [self queue:@{@"_type": @"location", @"tst": @1} key:@"one"];
     [self queue:@{@"_type": @"location", @"tst": @2} key:@"two"];
     [self.manager saveNewAPIEndpoint:@"https://wherewolf.test/" andAccessToken:nil];
@@ -2279,6 +2280,7 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertTrue(manager.trackingEnabled);
 }
 - (void)testOwntracksAcceptsEmpty204AndKeepsRecordsOnServerFailure {
+    self.manager.loggingMode = kGLLoggingModeOwntracks;
     [self queue:@{@"_type": @"location", @"tst": @1000} key:@"one"];
     [self queue:@{@"_type": @"transition", @"tst": @1010} key:@"event"];
     [self.manager saveNewAPIEndpoint:@"https://wherewolf.test/" andAccessToken:nil];
@@ -2294,6 +2296,75 @@ static int denyCommit(void *context, int action, const char *first, const char *
     [self waitForExpectationsWithTimeout:5 handler:nil];
     XCTAssertNil([self queued:@"one"]);
     XCTAssertNotNil([self queued:@"event"]);
+}
+- (NSDictionary *)payloadOf:(WhereWolfTestProtocol *)request {
+    NSData *body = request.request.HTTPBody;
+    if(!body) {
+        NSInputStream *stream = request.request.HTTPBodyStream;
+        NSMutableData *data = [NSMutableData data];
+        [stream open];
+        uint8_t buffer[1024];
+        NSInteger count;
+        while((count = [stream read:buffer maxLength:sizeof(buffer)]) > 0) [data appendBytes:buffer length:count];
+        [stream close];
+        body = data;
+    }
+    return [NSJSONSerialization JSONObjectWithData:body options:0 error:NULL];
+}
+- (void)testTripPointsReachAnOwntracksServerAsOwntracks {
+    [NSUserDefaults.standardUserDefaults setObject:[NSDate dateWithTimeIntervalSince1970:900] forKey:GLTripStartTimeDefaultsName];
+    self.manager.loggingMode = kGLLoggingModeOwntracks;
+    self.manager.loggingModeDuringTrip = kGLLoggingModeAllData;
+    [self.manager saveNewDeviceId:@"phone"];
+    [self.manager setValue:@YES forKey:@"trackingEnabled"];
+    XCTAssertTrue(self.manager.tripInProgress);
+    [self.manager processLocations:@[[self location:45.5 time:1000]]];
+    XCTAssertEqual(self.count, 1);
+    [self.manager saveNewAPIEndpoint:@"https://wherewolf.test/" andAccessToken:nil];
+    __block NSDictionary *sent;
+    requestHandler = ^(WhereWolfTestProtocol *request) { sent = [self payloadOf:request]; [request respond:@"[]" status:200]; };
+    [self.manager sendQueueNow];
+    [self waitForSend];
+    XCTAssertEqualObjects(sent[@"_type"], @"location");
+    XCTAssertEqualObjects(sent[@"tst"], @1000);
+    XCTAssertEqualWithAccuracy([sent[@"lat"] doubleValue], 45.5, 1e-6);
+    XCTAssertNotNil(sent[@"acc"]); XCTAssertNotNil(sent[@"batt"]);
+    XCTAssertEqualObjects(sent[@"topic"], @"owntracks/phone");
+    XCTAssertNil(sent[@"locations"]); XCTAssertNil(sent[@"properties"]);
+    XCTAssertEqual(self.count, 0);
+}
+- (void)testQueuedOwntracksRecordsReachAGeoJSONServerAsFeatures {
+    [self queue:@{@"_type": @"location", @"tst": @1000, @"lat": @45, @"lon": @(-122), @"acc": @5} key:@"a-old"];
+    [self queue:@{@"type": @"Feature", @"geometry": @{@"type": @"Point", @"coordinates": @[@(-122), @45]},
+                  @"properties": @{@"timestamp": @"1970-01-01T00:16:50Z"}} key:@"b-new"];
+    [self.manager saveNewAPIEndpoint:@"https://wherewolf.test/" andAccessToken:nil];
+    __block NSDictionary *sent;
+    requestHandler = ^(WhereWolfTestProtocol *request) { sent = [self payloadOf:request]; [request respond:@"{\"result\":\"ok\"}" status:200]; };
+    [self.manager sendQueueNow];
+    [self waitForSend];
+    NSArray *locations = sent[@"locations"];
+    XCTAssertEqual(locations.count, 2);
+    for(NSDictionary *feature in locations) {
+        XCTAssertEqualObjects(feature[@"type"], @"Feature");
+        XCTAssertEqualObjects(feature[@"geometry"][@"coordinates"], (@[@(-122), @45]));
+    }
+    XCTAssertEqualObjects(locations[0][@"properties"][@"timestamp"], @"1970-01-01T00:16:40Z");
+    XCTAssertEqual(self.count, 0);
+}
+- (void)testOwntracksServerSkipsRecordsWithoutAnOwntracksForm {
+    self.manager.loggingMode = kGLLoggingModeOwntracks;
+    [self queue:@{@"type": @"Feature", @"properties": @{@"type": @"trip", @"timestamp": @"1970-01-01T00:15:00Z"}} key:@"a-trip"];
+    [self queue:@{@"type": @"Feature", @"geometry": @{@"type": @"Point", @"coordinates": @[@(-122), @45]},
+                  @"properties": @{@"timestamp": @"1970-01-01T00:16:40Z", @"horizontal_accuracy": @4.6}} key:@"b-point"];
+    [self.manager saveNewAPIEndpoint:@"https://wherewolf.test/" andAccessToken:nil];
+    __block NSMutableArray *sent = [NSMutableArray array];
+    requestHandler = ^(WhereWolfTestProtocol *request) { [sent addObject:[self payloadOf:request]]; [request respond:@"" status:204]; };
+    [self.manager sendQueueNow];
+    [self waitForSend];
+    XCTAssertEqual(sent.count, 1);
+    XCTAssertEqualObjects(sent.firstObject[@"tst"], @1000);
+    XCTAssertEqualObjects(sent.firstObject[@"acc"], @5);
+    XCTAssertEqual(self.count, 0);
 }
 - (void)testOnlyLatestPreservesEventsSummariesAndNewerQueuedLocations {
     [self.manager setValue:@YES forKey:@"trackingEnabled"];

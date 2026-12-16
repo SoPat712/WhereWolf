@@ -109,7 +109,7 @@ enum ConnectionTestResult: Equatable {
         let gl = GLManager.shared()!
         do {
             let location = try await locationSource.freshLocation(recent: gl.lastReceivedLocation ?? gl.locationManager.location)
-            let strict = !UserDefaults.standard.bool(forKey: GLConsiderHTTP200SuccessDefaultsName) && gl.loggingModeCurrentValue.rawValue != 2
+            let strict = !UserDefaults.standard.bool(forKey: GLConsiderHTTP200SuccessDefaultsName) && gl.loggingMode.rawValue != 2
             let response: (Int, Bool, NSError?) = await withCheckedContinuation { continuation in
                 var finished = false
                 var timeout: DispatchWorkItem?

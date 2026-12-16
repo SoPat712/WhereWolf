@@ -1131,7 +1131,9 @@ final class GLManagerBridge {
     var tripLoggingModeIndex: Int {
         get {
             _ = tick
-            return Int(GLManager.shared().loggingModeDuringTrip.rawValue)
+            // A trip set to OwnTracks before trips followed the server's format sends everything, like All Data.
+            let mode = Int(GLManager.shared().loggingModeDuringTrip.rawValue)
+            return mode == 1 ? 1 : 0
         }
         set {
             GLManager.shared().loggingModeDuringTrip = GLLoggingMode(rawValue: UInt32(newValue))

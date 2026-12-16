@@ -74,10 +74,10 @@ struct TripSettingsView: View {
             .settingsRowBackground()
 
             Section {
-                // Most of the track reaching the server first.
+                // Most of the track reaching the server first. The server's format follows the normal logging mode,
+                // since its endpoint takes one format, so a trip chooses only how much to send.
                 Picker("Logging Mode", selection: $bridge.tripLoggingModeIndex) {
                     Text("All Data").tag(0)
-                    Text("OwnTracks").tag(2)
                     Text("Only Latest").tag(1)
                 }
                 SliderRow(title: "Locations per Batch", value: $bridge.tripBatchValue, range: 1...1000, format: SettingFormat.count)
