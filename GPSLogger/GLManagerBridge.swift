@@ -392,8 +392,7 @@ final class GLManagerBridge {
         let probeID = dawarichProbeID
         dawarichProbe?.cancel()
         dawarichProbe = nil
-        guard let gl = GLManager.shared(),
-              let server = DawarichServer(endpoint: gl.apiEndpointURL() ?? "", token: gl.apiAccessToken() ?? "") else {
+        guard let gl = GLManager.shared(), let server = Self.dawarichDestination(gl) else {
             dawarich = .unknown
             updateServerHistory(endpoint: "", token: "", headers: [:], status: .unknown)
             return
@@ -419,12 +418,19 @@ final class GLManagerBridge {
 
     private func dawarichConfigurationChanged() -> Bool {
         guard let gl = GLManager.shared() else { return false }
-        return DawarichServer(endpoint: gl.apiEndpointURL() ?? "", token: gl.apiAccessToken() ?? "") != dawarichServer
+        return Self.dawarichDestination(gl) != dawarichServer
             || (gl.customHTTPHeaders ?? [:]) != dawarichHeaders
     }
 
+    // The server WhereWolf sends to, when it is a Dawarich one. Settings keep a server's address while iCloud
+    // Drive is the destination, and its history and Insights followed a server that no longer got the points.
+    private static func dawarichDestination(_ gl: GLManager) -> DawarichServer? {
+        guard !gl.savesToICloudDrive else { return nil }
+        return DawarichServer(endpoint: gl.apiEndpointURL() ?? "", token: gl.apiAccessToken() ?? "")
+    }
+
     private func validateDawarichConfiguration(_ gl: GLManager) {
-        let server = DawarichServer(endpoint: gl.apiEndpointURL() ?? "", token: gl.apiAccessToken() ?? "")
+        let server = Self.dawarichDestination(gl)
         let headers = gl.customHTTPHeaders ?? [:]
         guard server != dawarichServer || headers != dawarichHeaders else { return }
         dawarichServer = server
