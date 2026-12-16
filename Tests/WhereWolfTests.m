@@ -133,6 +133,13 @@
 - (void)stopMonitoringForRegion:(CLRegion *)region { [self.regions removeObject:region]; }
 @end
 
+@interface TestCachedLocationManager : TestLocationManager
+@property CLLocation *cachedLocation;
+@end
+@implementation TestCachedLocationManager
+- (CLLocation *)location { return self.cachedLocation; }
+@end
+
 @interface TestUnavailableRecoveryManager : TestLocationManager
 @end
 @implementation TestUnavailableRecoveryManager
@@ -618,6 +625,38 @@ static int denyCommit(void *context, int action, const char *first, const char *
     [self.manager setValue:@NO forKey:@"uploadPending"];
     [self.manager setValue:@NO forKey:@"uploadBlocked"];
     [self.manager setValue:@0 forKey:@"uploadFailures"];
+}
+- (NSArray<NSDictionary *> *)queuedActions {
+    NSMutableArray *actions = [NSMutableArray array];
+    [self.db accessCollection:@"GLLocationQueue" withBlock:^(id<LOLDatabaseAccessor> accessor) {
+        [accessor enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSDictionary *object) {
+            if(object[@"properties"][@"action"]) [actions addObject:object];
+            return NO;
+        }];
+    }];
+    return actions;
+}
+- (void)testLoggedActionsAlwaysCarryAGeometry {
+    self.manager.includeTrackingStats = YES;
+    TestCachedLocationManager *location = [TestCachedLocationManager new];
+    [self.manager setValue:location forKey:@"locationManager"];
+    XCTAssertNil(self.manager.lastLocation);
+
+    [self.manager logAction:@"before_any_location"];
+    XCTAssertEqual(self.queuedActions.count, 0, @"An action without any location must not reach the queue");
+
+    location.cachedLocation = [self location:45.25 time:NSDate.date.timeIntervalSince1970 - 60];
+    [self.manager logAction:@"cached_location"];
+    NSArray<NSDictionary *> *actions = self.queuedActions;
+    XCTAssertEqual(actions.count, 1);
+    XCTAssertEqualObjects(actions.firstObject[@"geometry"][@"type"], @"Point");
+    XCTAssertEqualWithAccuracy([actions.firstObject[@"geometry"][@"coordinates"][1] doubleValue], 45.25, 1e-9);
+
+    [self.manager setValue:[self location:45.75 time:NSDate.date.timeIntervalSince1970 - 5] forKey:@"lastLocation"];
+    [self.manager logAction:@"last_location"];
+    NSDictionary *latest = [self.queuedActions filteredArrayUsingPredicate:
+        [NSPredicate predicateWithFormat:@"properties.action == 'last_location'"]].firstObject;
+    XCTAssertEqualWithAccuracy([latest[@"geometry"][@"coordinates"][1] doubleValue], 45.75, 1e-9);
 }
 - (void)testDeletePendingUploadsClearsRetryStateAndPreservesOtherCollections {
     [self queue:@{@"original": @YES} key:@"pending"];

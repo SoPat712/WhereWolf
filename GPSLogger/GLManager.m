@@ -2152,6 +2152,13 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         return;
     }
 
+    // Servers can reject a whole batch over one Feature without a geometry, and the batch is
+    // retried unchanged, so an action logged after a relaunch but before the first fix blocked
+    // every upload. lastLocation lives only in memory; fall back to Core Location's cached fix
+    // without creating a manager, and skip the action when there is no location at all.
+    CLLocation *location = self.lastLocation ?: _locationManager.location;
+    if(!location || ![self isValidLocation:location]) return;
+
     [self.db accessCollection:GLLocationQueueName withBlock:^(id<LOLDatabaseAccessor> accessor) {
         NSString *timestamp = [GLManager iso8601DateStringFromDate:[NSDate date]];
         NSMutableDictionary *update = [NSMutableDictionary dictionaryWithDictionary:@{
@@ -2162,16 +2169,14 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
                                                                                               }]
                                                                                       }];
         [self addMetadataToUpdate:update];
-        
-        if(self.lastLocation) {
-            [update setObject:@{
-                                @"type": @"Point",
-                                @"coordinates": @[
-                                        [NSNumber numberWithDouble:self.lastLocation.coordinate.longitude],
-                                        [NSNumber numberWithDouble:self.lastLocation.coordinate.latitude]
-                                        ]
-                                } forKey:@"geometry"];
-        }
+
+        [update setObject:@{
+                            @"type": @"Point",
+                            @"coordinates": @[
+                                    [NSNumber numberWithDouble:location.coordinate.longitude],
+                                    [NSNumber numberWithDouble:location.coordinate.latitude]
+                                    ]
+                            } forKey:@"geometry"];
         [accessor setDictionary:update forKey:[NSString stringWithFormat:@"%@-log-%@", timestamp, NSUUID.UUID.UUIDString]];
     }];
 }
