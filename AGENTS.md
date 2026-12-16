@@ -1000,7 +1000,7 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   Keep MapKit's native credit and working Legal link at the top left, just under
   the clock on phones with a tall status area. Keep the
   speedometer above Map Style, Location, Zoom In and Zoom Out glass controls
-  in one column at the top right. The speedometer is a speed limit sign: a 52-by-68-point rounded rectangle with 12-point corners, the column's width, holding SPEED, the number and its unit inside a thin inset border (a capsule crowded its label into the round ends, and a disc read as a dial); replay tints the number blue, and the replay status beside it shares the 12-point corners. Place tab controls just above the home indicator;
+  in one column at the top right. The speedometer is a speed limit sign: a 52-by-68-point rounded rectangle with 18-point corners, the column's width, holding SPEED, the number and its unit inside a thin inset border (a capsule crowded its label into the round ends, and a disc read as a dial); replay tints the number blue, and the replay status beside it shares the 18-point corners. Place tab controls just above the home indicator;
   their geometry is measured from Find My screenshots on a 402-point phone. Closed, the
   capsule is 346 wide and about 76 tall with its bottom 28 points up, clear of the home
   indicator. Open, the sheet is 382 wide with its bottom 8 points up, and the 352-wide tab
