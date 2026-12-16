@@ -639,7 +639,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   (any path prefix; key from `api_key`, else the access token) gets one replaceable 15-second
   `GET /api/v1/health` with `Authorization: Bearer` and the custom headers, after saves and when Destination or the
   guide's server sheet appears. Dawarich answers with `X-Dawarich-Response` ("authenticated" for a valid key) and
-  `X-Dawarich-Version`; after authenticated health, `/api/v1/users/me` supplies the account email in memory only.
+  `X-Dawarich-Version`; only the server WhereWolf sends to counts, so iCloud Drive as the destination turns history
+  and Insights off even with an address saved. After authenticated health, `/api/v1/users/me` supplies the account email in memory only.
   `DawarichStatusRow` shows the server and known account, and other servers get no row. The probe sends no location.
   Changed endpoints, keys or custom headers invalidate recognition, including Backup & Sync changes. The root probes
   on launch and after those invalidations; Insights uses the same authenticated status.
@@ -660,7 +661,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   tracks at day cells, only the day index at month and year cells; a pinch's displayed scale guides demand
   before it commits. Day views fetch exact
   `/maps/statistics` summaries and masked `/tracks`; month/year views and calendar months only summaries.
-  Visible ruler/calendar scopes precede today's backward index fill. Settled day views prefetch only the
+  Visible ruler/calendar scopes precede today's backward index fill. Requests wait while the app is in the
+  background (it stays awake there to record), and resume in the foreground; cached days still hydrate. Settled day views prefetch only the
   needle's central hour; month/year views never prefetch raw points. `/tracks` has full, untimed geometry,
   so it is not used as a cheap year-scale substitute. Raw points keep the full payload (replay reads accuracy,
   altitude and battery, which `slim=true` omits) in fixed 1,000-point

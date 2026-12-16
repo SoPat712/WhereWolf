@@ -3,6 +3,7 @@ import CryptoKit
 import Observation
 import CoreLocation
 import MapKit
+import UIKit
 
 extension Notification.Name {
     static let serverHistoryChanged = Notification.Name("WhereWolfServerHistoryChanged")
@@ -140,7 +141,7 @@ enum ServerHistoryPlan {
 // Each page is a scheduling boundary, so useful partial work survives a retarget.
 @Observable @MainActor
 final class ServerHistoryStore: ServerHistorySource {
-    static let shared = ServerHistoryStore()
+    static let shared = ServerHistoryStore(followsApplicationState: true)
     private(set) var available = false
     private(set) var storageBytes: Int64 = 0
     private(set) var errorMessage: String?
@@ -182,6 +183,10 @@ final class ServerHistoryStore: ServerHistorySource {
     @ObservationIgnored private var idleDemand: ServerHistoryDemand?
     @ObservationIgnored private var prefetch: ServerHistoryDemand?
     @ObservationIgnored private var retryWork: DispatchWorkItem?
+    // Downloads serve the screen. WhereWolf stays awake in the background to record, and a backfill there spent
+    // battery and data, often roaming, that a phone without a server never would.
+    @ObservationIgnored private var inBackground = false
+    @ObservationIgnored private var applicationObservers: [NSObjectProtocol] = []
 
     private enum Work: Hashable {
         case hydrate(Date), points(Date, ServerHistoryWindow), summary(Date), track(Date)
@@ -200,7 +205,8 @@ final class ServerHistoryStore: ServerHistorySource {
     }
 
     init(cache: ServerHistoryCache = ServerHistoryCache(), configuration: URLSessionConfiguration = .default,
-         clock: @escaping () -> Date = Date.init, discoveryRetryDelay: TimeInterval = 60, idleDelay: TimeInterval = 2) {
+         clock: @escaping () -> Date = Date.init, discoveryRetryDelay: TimeInterval = 60, idleDelay: TimeInterval = 2,
+         followsApplicationState: Bool = false) {
         self.cache = cache; self.configuration = configuration; self.clock = clock
         self.discoveryRetryDelay = max(0, discoveryRetryDelay)
         self.idleDelay = max(0, idleDelay)
@@ -208,6 +214,32 @@ final class ServerHistoryStore: ServerHistorySource {
         names.changed = { [weak self] in
             guard let self else { return }
             NotificationCenter.default.post(name: .serverHistoryNamesChanged, object: self)
+        }
+        guard followsApplicationState else { return }
+        inBackground = UIApplication.shared.applicationState == .background
+        let center = NotificationCenter.default
+        applicationObservers = [
+            center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setInBackground(true) }
+            },
+            center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.setInBackground(false) }
+            },
+        ]
+    }
+
+    // Cached days still hydrate in the background; requests wait for the foreground.
+    func setInBackground(_ background: Bool) {
+        guard background != inBackground else { return }
+        inBackground = background
+        if background {
+            if let bootstrap { bootstrap.cancel(); retired.append(bootstrap) }
+            bootstrap = nil; bootstrapRetry?.cancel(); bootstrapRetry = nil
+            retryWork?.cancel(); retryWork = nil
+            if let active, active != .hydrate(active.day) { worker?.cancel() }
+        } else if remoteEnabled {
+            if firstServerDay == nil { startBootstrap() }
+            schedule()
         }
     }
 
@@ -307,7 +339,7 @@ final class ServerHistoryStore: ServerHistorySource {
     }
 
     private func startBootstrap() {
-        guard remoteEnabled, let identity, let client else { return }
+        guard remoteEnabled, !inBackground, let identity, let client else { return }
         bootstrapRetry?.cancel(); bootstrapRetry = nil
         let calendar = calendar
         let generation = generation, preparation = setup
@@ -542,7 +574,7 @@ final class ServerHistoryStore: ServerHistorySource {
         }
         guard let work = ranked.first?.work else { scheduleRetry(); return }
         if case .hydrate = work { }
-        else if !remoteEnabled || bootstrap != nil { return }
+        else if !remoteEnabled || bootstrap != nil || inBackground { return }
         let id = UUID(), generation = generation, preparation = setup
         workerID = id; active = work
         worker = Task { [weak self] in
@@ -650,7 +682,7 @@ final class ServerHistoryStore: ServerHistorySource {
 
     private func scheduleRetry() {
         retryWork?.cancel(); retryWork = nil
-        guard remoteEnabled, let date = retryAfter.values.filter({ $0 > clock() }).min() else { return }
+        guard remoteEnabled, !inBackground, let date = retryAfter.values.filter({ $0 > clock() }).min() else { return }
         let generation = generation
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.generation == generation else { return }
