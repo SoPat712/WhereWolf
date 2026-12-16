@@ -54,6 +54,32 @@ import WidgetKit
         }
 
         refresh()
+
+        // Widgets keep what they last drew until something reloads them, and an unchanged snapshot
+        // reloads nothing, so after an update they would show the old build's layout. Reloading
+        // once per build, not per launch, keeps background relaunches off the reload budget.
+        if Self.claimReload(forBuild: Self.currentBuild, defaults: .standard) {
+            WidgetCenter.shared.reloadAllTimelines()
+            if #available(iOS 18.0, *) {
+                ControlCenter.shared.reloadAllControls()
+            }
+        }
+    }
+
+    static let reloadedBuildKey = "WhereWolfWidgetsReloadedBuild"
+
+    static var currentBuild: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? ""
+        let build = info["CFBundleVersion"] as? String ?? ""
+        return version + "-" + build
+    }
+
+    // True once for each build, recording it so later launches of the same build skip the reload.
+    static func claimReload(forBuild build: String, defaults: UserDefaults) -> Bool {
+        guard defaults.string(forKey: reloadedBuildKey) != build else { return false }
+        defaults.set(build, forKey: reloadedBuildKey)
+        return true
     }
 
     override func observeValue(forKeyPath keyPath: String?, of object: Any?,

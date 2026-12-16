@@ -231,6 +231,17 @@ final class TodayHistoryTests: XCTestCase {
 }
 
 final class TodaySharedStateTests: XCTestCase {
+    func testWidgetsReloadOncePerBuild() throws {
+        let suite = "WhereWolf.WidgetReloadTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        XCTAssertTrue(SharedStateObserver.claimReload(forBuild: "1.0-1", defaults: defaults))
+        XCTAssertFalse(SharedStateObserver.claimReload(forBuild: "1.0-1", defaults: defaults))
+        XCTAssertTrue(SharedStateObserver.claimReload(forBuild: "1.0-2", defaults: defaults))
+        XCTAssertFalse(SharedStateObserver.claimReload(forBuild: "1.0-2", defaults: defaults))
+    }
+
     func testOldSnapshotDecodesWithoutTodayFields() throws {
         let data = Data("""
         {"trackingEnabled":true,"tripMode":"walk","tripDistance":1234,"queueCount":12,
