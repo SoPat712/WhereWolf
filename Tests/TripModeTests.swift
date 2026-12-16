@@ -19,9 +19,9 @@ final class TripModeTests: XCTestCase {
         super.tearDown()
     }
 
-    func testCatalogKeepsAllTwentyOneBuiltInIDsIncludingFunicular() throws {
-        XCTAssertEqual(TripMode.defaults.count, 21)
-        XCTAssertEqual(Set(TripMode.defaults.map(\.id)).count, 21)
+    func testCatalogKeepsAllTwentyThreeBuiltInIDsIncludingFunicular() throws {
+        XCTAssertEqual(TripMode.defaults.count, 23)
+        XCTAssertEqual(Set(TripMode.defaults.map(\.id)).count, 23)
         XCTAssertTrue(TripMode.defaults.contains { $0.id == "funicular" })
         for symbol in TripModeStore.customSymbols {
             let image = try XCTUnwrap(TripModeStore.image(symbol: symbol), "Missing bundled icon: \(symbol)")
@@ -41,6 +41,22 @@ final class TripModeTests: XCTestCase {
             XCTAssertTrue(stride(from: 3, to: pixels.count, by: 4).contains { pixels[$0] > 0 },
                           "Blank bundled icon: \(symbol)")
         }
+    }
+
+    func testCargoBikeAndSelfDrivingReachSavedListsWithBundledIcons() throws {
+        let known = TripMode.defaults.map(\.id).filter { $0 != "cargobike" && $0 != "selfdriving" }
+        let saved = TripMode.defaults.filter { known.contains($0.id) }
+        defaults.set(try JSONEncoder().encode(saved), forKey: TripModeStore.modesKey)
+        defaults.set(known, forKey: TripModeStore.builtInIDsKey)
+
+        let modes = TripModeStore.modes
+        for id in ["cargobike", "selfdriving"] {
+            let mode = try XCTUnwrap(modes.first { $0.id == id }, "Saved list missing \(id)")
+            XCTAssertEqual(mode.symbol, "wherewolf." + id)
+            XCTAssertTrue(TripModeStore.isCustomSymbol(mode.symbol))
+            XCTAssertNotNil(TripModeStore.iconDataURI(symbol: mode.symbol))
+        }
+        XCTAssertEqual(modes.count, TripMode.defaults.count)
     }
 
     func testMigrationTranslatesOldSymbolsAndAppendsOnlyNewDefaults() throws {
@@ -66,7 +82,7 @@ final class TripModeTests: XCTestCase {
 
         XCTAssertTrue(TripModeStore.restoreDefaults())
         let modes = TripModeStore.modes
-        XCTAssertEqual(modes.prefix(21).map(\.id), TripMode.defaults.map(\.id))
+        XCTAssertEqual(modes.prefix(TripMode.defaults.count).map(\.id), TripMode.defaults.map(\.id))
         XCTAssertEqual(modes.last?.id, "kayak")
     }
 

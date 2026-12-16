@@ -209,7 +209,9 @@ Siri also accepts the app names "Werewolf" and "Where Wolf", such as
 The Home Screen quick actions show Stop Trip during a trip and your trip modes otherwise,
 and update whenever a trip starts or ends.
 Trip icons include Google’s [Material Symbols](https://github.com/google/material-design-icons),
-licensed under Apache License 2.0. Saved or remote `where.*` icon names still resolve
+licensed under Apache License 2.0. A few differ from the originals: E-Bike's bolt sits above
+the bike, Self-Driving adds a sensor dome and arcs to the car, and Cargo Bike was drawn for
+upstream Overland in the same style. Saved or remote `where.*` icon names still resolve
 to the renamed `wherewolf.*` assets.
 
 Queue and networking fixes address empty OwnTracks sends, incorrect timestamps,

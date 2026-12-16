@@ -31,6 +31,8 @@ struct TripMode: Codable, Equatable, Identifiable {
         // Small wheels
         TripMode(id: "bicycle", name: "Bicycle", symbol: "wherewolf.bicycle", closeZoom: true, synonyms: ["Bike", "Cycling", "Cycle"], healthWorkout: "cycling"),
         TripMode(id: "ebike", name: "E-Bike", symbol: "wherewolf.ebike", closeZoom: true, synonyms: ["Ebike", "Electric Bike", "Electric Bicycle"]),
+        TripMode(id: "cargobike", name: "Cargo Bike", symbol: "wherewolf.cargobike", closeZoom: true,
+                 synonyms: ["Cargo Bicycle", "Box Bike", "Bakfiets", "Long John"]),
         TripMode(id: "scooter", name: "Scooter", symbol: "wherewolf.scooter", closeZoom: true),
         TripMode(id: "skate", name: "Skate", symbol: "wherewolf.skate", closeZoom: true, synonyms: ["Skating", "Ice Skating", "Roller Skating"], healthWorkout: "skating"),
         // Snow
@@ -40,6 +42,8 @@ struct TripMode: Codable, Equatable, Identifiable {
         // Road
         TripMode(id: "car", name: "Car", symbol: "wherewolf.car", closeZoom: false, synonyms: ["Drive", "Driving"]),
         TripMode(id: "taxi", name: "Taxi", symbol: "wherewolf.taxi", closeZoom: false),
+        TripMode(id: "selfdriving", name: "Self-Driving", symbol: "wherewolf.selfdriving", closeZoom: false,
+                 synonyms: ["Self-Driving Car", "Self Driving Car", "Driverless Car", "Autonomous Car", "Robotaxi"]),
         TripMode(id: "bus", name: "Bus", symbol: "wherewolf.bus", closeZoom: false),
         // Rail and cable
         TripMode(id: "tram", name: "Tram", symbol: "wherewolf.tram", closeZoom: false, synonyms: ["Streetcar", "Light Rail"]),
