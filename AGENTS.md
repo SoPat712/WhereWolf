@@ -1288,7 +1288,12 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
 - Uploads keep one request in flight, yield after 20 drain requests, persist
   retry/flush intent and failure reasons, and retain records on failure. Manual sends skip waits once;
   subsequent failures back off again and automatic sends retain Wi-Fi/retry rules. GeoJSON and OwnTracks keep
-  their existing request shapes. See `docs/tracking-improvements.md` for sources.
+  their existing request shapes. Every location queues as GeoJSON, which the local replay archive and trip
+  recovery read in full; each batch takes the destination's format as it is sent, converting OwnTracks records
+  left from an older queue, and an OwnTracks destination drops trip summaries and events it cannot carry (trips
+  stay in `TripLog`). The normal logging mode alone picks the format, since an endpoint takes one: a trip chooses
+  only All Data or Only Latest, and a saved trip OwnTracks choice reads as All Data. Trips once queued GeoJSON
+  for an OwnTracks endpoint, which stalled the queue or lost the points. See `docs/tracking-improvements.md` for sources.
 
 ## Distribution builds
 

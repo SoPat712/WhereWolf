@@ -80,7 +80,7 @@ struct EndpointView: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                ServerQRCodeButton(current: serverValues, ownTracks: GLManager.shared().loggingModeCurrentValue.rawValue == 2, onUse: scan)
+                ServerQRCodeButton(current: serverValues, ownTracks: GLManager.shared().loggingMode.rawValue == 2, onUse: scan)
                     .disabled(!headersValid)
             } header: {
                 SettingsSectionHeader(title: "Server Endpoint", topic: .destination)

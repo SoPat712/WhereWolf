@@ -1313,8 +1313,9 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     }
     
     __block long _numInQueue = 0;
-    __block BOOL owntracks = NO;
-    __block BOOL segmentEnded = NO;
+    // The destination decides the format, not the record: a trip, a changed logging mode or a changed server
+    // leaves records of the other format queued, and sending them as they were stalled or lost them.
+    BOOL owntracks = self.usesOwntracksFormat;
     int batchSize = MAX(1, self.pointsPerBatchCurrentValue);
     BOOL acceptHTTP = self.shouldConsiderHTTP200Success;
     
@@ -1322,11 +1323,14 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         
         [accessor enumerateKeysAndObjectsUsingBlock:^(NSString *key, NSDictionary *object) {
             if(key && [object isKindOfClass:[NSDictionary class]]) {
-                BOOL isOwntracks = [object[@"_type"] isKindOfClass:NSString.class];
-                if(locationUpdates.count == 0) owntracks = isOwntracks;
-                if(isOwntracks != owntracks) { segmentEnded = YES; return YES; }
+                NSDictionary *record = owntracks ? [self owntracksRecordFromQueuedRecord:object] : [self featureFromQueuedRecord:object];
+                if(!record) {
+                    // Trip summaries and tracking events have no OwnTracks form. The trip itself stays in TripLog.
+                    [accessor removeDictionaryForKey:key];
+                    return NO;
+                }
                 [syncedUpdates addObject:key];
-                [locationUpdates addObject:object];
+                [locationUpdates addObject:record];
             } else if(key) {
                 // Remove nil objects
                 [accessor removeDictionaryForKey:key];
@@ -1394,7 +1398,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     // If there are any template strings in the URL, replace the values with the data from the most recent location
     // TS, LAT, LON, ACC, SPD, ALT, BAT
     if(self.savesToICloudDrive) {
-        [self saveCloudRecords:locationUpdates keys:syncedUpdates batchSize:batchSize owntracks:owntracks segmentEnded:segmentEnded];
+        [self saveCloudRecords:locationUpdates keys:syncedUpdates batchSize:batchSize];
         return;
     }
 
@@ -1437,7 +1441,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         
         if(requestWasSuccessfullySent) {
             [self acknowledgeKeys:syncedUpdates response:responseObject batchSize:batchSize
-                       owntracks:owntracks segmentEnded:segmentEnded];
+                       owntracks:owntracks];
         } else {
 
             self.batchInProgress = NO;
@@ -1476,7 +1480,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 
 
 - (void)acknowledgeKeys:(NSArray *)syncedUpdates response:(id)response batchSize:(int)batchSize
-      owntracks:(BOOL)owntracks segmentEnded:(BOOL)segmentEnded {
+      owntracks:(BOOL)owntracks {
     self.lastSendErrorTitle = nil;
     self.lastSendErrorMessage = nil;
     [self recordSendResult:GLSendStatusSuccess];
@@ -1502,7 +1506,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 
     _currentPointsInQueue = remaining;
     self.uploadBatchesCompleted++;
-    self.batchInProgress = remaining >= batchSize || (remaining > 0 && (owntracks || segmentEnded));
+    self.batchInProgress = remaining >= batchSize || (remaining > 0 && owntracks);
 
     self.uploadFailures = 0;
     self.waitingForNetwork = NO;
@@ -1525,9 +1529,16 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 
 
 - (NSDictionary *)cloudFeature:(NSDictionary *)record key:(NSString *)key {
-    NSMutableDictionary *feature;
+    NSMutableDictionary *feature = [[self featureFromQueuedRecord:record] mutableCopy];
+    feature[@"id"] = key;
+    return [GLManager JSONSafeObject:feature];
+}
+
+// Older queues hold OwnTracks records; a GeoJSON destination receives them as features.
+- (NSDictionary *)featureFromQueuedRecord:(NSDictionary *)record {
+    NSDictionary *feature;
     if([record[@"type"] isEqual:@"Feature"]) {
-        feature = [record mutableCopy];
+        feature = record;
     } else {
         NSMutableDictionary *properties = [record mutableCopy];
         id seconds = properties[@"tst"];
@@ -1540,14 +1551,37 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
            && CLLocationCoordinate2DIsValid(CLLocationCoordinate2DMake([lat doubleValue], [lon doubleValue]))) {
             geometry = @{@"type": @"Point", @"coordinates": @[lon, lat]};
         }
-        feature = [@{@"type": @"Feature", @"geometry": geometry, @"properties": properties} mutableCopy];
+        feature = @{@"type": @"Feature", @"geometry": geometry, @"properties": properties};
     }
-    feature[@"id"] = key;
-    return [GLManager JSONSafeObject:feature];
+    return feature;
 }
 
-- (void)saveCloudRecords:(NSArray *)records keys:(NSArray *)keys batchSize:(int)batchSize
-              owntracks:(BOOL)owntracks segmentEnded:(BOOL)segmentEnded {
+// The OwnTracks form of a queued location: the fields OwnTracks has always sent. Nil for records it cannot carry.
+- (NSDictionary *)owntracksRecordFromQueuedRecord:(NSDictionary *)record {
+    if([record[@"_type"] isKindOfClass:NSString.class]) return record;
+    NSDictionary *properties = record[@"properties"], *geometry = record[@"geometry"];
+    if(![record[@"type"] isEqual:@"Feature"] || ![properties isKindOfClass:NSDictionary.class]
+       || ![geometry isKindOfClass:NSDictionary.class] || ![geometry[@"type"] isEqual:@"Point"]) return nil;
+    if(properties[@"action"] || properties[@"type"]) return nil;
+    NSArray *coordinates = geometry[@"coordinates"];
+    if(![coordinates isKindOfClass:NSArray.class] || coordinates.count < 2
+       || ![coordinates[0] isKindOfClass:NSNumber.class] || ![coordinates[1] isKindOfClass:NSNumber.class]) return nil;
+    NSDate *date = [self queuedLocationDate:record];
+    if(!date) return nil;
+    NSMutableDictionary *update = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"_type": @"location",
+        @"lat": @(((int)([coordinates[1] doubleValue] * 10000000)) / 10000000.0),
+        @"lon": @(((int)([coordinates[0] doubleValue] * 10000000)) / 10000000.0),
+        @"tst": @(date.timeIntervalSince1970),
+    }];
+    id accuracy = properties[@"horizontal_accuracy"], battery = properties[@"battery_level"];
+    if([accuracy isKindOfClass:NSNumber.class]) update[@"acc"] = @((int)round([accuracy doubleValue]));
+    if([battery isKindOfClass:NSNumber.class]) update[@"batt"] = @((int)round([battery doubleValue] * 100));
+    if(_deviceId.length > 0) update[@"topic"] = [NSString stringWithFormat:@"owntracks/%@", _deviceId];
+    return update;
+}
+
+- (void)saveCloudRecords:(NSArray *)records keys:(NSArray *)keys batchSize:(int)batchSize {
     NSMutableArray *features = [NSMutableArray arrayWithCapacity:records.count];
     for(NSUInteger i = 0; i < records.count; i++) [features addObject:[self cloudFeature:records[i] key:keys[i]]];
     self.uploadPending = YES;
@@ -1566,7 +1600,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
             [self sendingFinished];
             return;
         }
-        [self acknowledgeKeys:keys response:nil batchSize:batchSize owntracks:owntracks segmentEnded:segmentEnded];
+        [self acknowledgeKeys:keys response:nil batchSize:batchSize owntracks:NO];
     }];
 }
 
@@ -1804,9 +1838,10 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     return self.savesToICloudDrive || [GLManager isValidEndpoint:self.apiEndpointURL];
 }
 
-// The OwnTracks format is only for sending to a server. Files in iCloud Drive are always GeoJSON.
+// The OwnTracks format is only for sending to a server. Files in iCloud Drive are always GeoJSON. The normal
+// logging mode decides it even during a trip: the endpoint takes one format.
 - (BOOL)usesOwntracksFormat {
-    return self.loggingModeCurrentValue == kGLLoggingModeOwntracks && !self.savesToICloudDrive;
+    return self.loggingMode == kGLLoggingModeOwntracks && !self.savesToICloudDrive;
 }
 
 + (NSNumber *)booleanSetting:(id)value {
@@ -2113,7 +2148,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 }
 
 - (void)logAction:(NSString *)action {
-    if(!self.includeTrackingStats || self.loggingModeCurrentValue == kGLLoggingModeOwntracks) {
+    if(!self.includeTrackingStats || self.usesOwntracksFormat) {
         return;
     }
 
@@ -2173,7 +2208,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 
 - (NSURLRequest *)connectionTestRequestForLocation:(CLLocation *)location {
     if(!location || ![GLManager isValidEndpoint:self.apiEndpointURL] || ![self isValidLocation:location]) return nil;
-    BOOL owntracks = self.loggingModeCurrentValue == kGLLoggingModeOwntracks;
+    BOOL owntracks = self.loggingMode == kGLLoggingModeOwntracks;
     NSMutableDictionary *point = [(owntracks ? [self owntracksDictionaryFromLocation:location]
         : [self currentDictionaryFromLocation:location rememberWifi:NO]) mutableCopy];
     if(!owntracks) {
@@ -4023,24 +4058,21 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         }
         
         NSString *timestamp = [GLManager iso8601DateStringFromDate:loc.timestamp];
-        NSDictionary *update;
-        if(self.usesOwntracksFormat) {
-            update = [self owntracksDictionaryFromLocation:loc];
-        } else {
-            update = [self currentDictionaryFromLocation:loc];
-            NSMutableDictionary *properties = [update objectForKey:@"properties"];
-            if(self.includeTrackingStats) {
-                [properties setValue:[NSNumber numberWithBool:self.locationManager.pausesLocationUpdatesAutomatically] forKey:@"pauses"];
-                [properties setValue:activityType forKey:@"activity"];
-                [properties setValue:[NSNumber numberWithDouble:self.locationManager.desiredAccuracy] forKey:@"desired_accuracy"];
-                [properties setValue:[NSNumber numberWithInt:self.trackingMode] forKey:@"tracking_mode"];
-                [properties setValue:[NSNumber numberWithLong:locations.count] forKey:@"locations_in_payload"];
-            }
-            // Add the trip start time as trip_id in the location update
-            if(self.tripInProgress) {
-                [properties setValue:[GLManager iso8601DateStringFromDate:self.currentTripStart] forKey:@"trip_id"];
-                [properties setValue:[GLTripModeStore serverValueForModeID:self.currentTripMode] forKey:@"trip_mode"];
-            }
+        // Every location queues in GeoJSON, which the phone's own history reads in full; an OwnTracks destination
+        // receives each one converted as it is sent.
+        NSDictionary *update = [self currentDictionaryFromLocation:loc];
+        NSMutableDictionary *properties = [update objectForKey:@"properties"];
+        if(self.includeTrackingStats) {
+            [properties setValue:[NSNumber numberWithBool:self.locationManager.pausesLocationUpdatesAutomatically] forKey:@"pauses"];
+            [properties setValue:activityType forKey:@"activity"];
+            [properties setValue:[NSNumber numberWithDouble:self.locationManager.desiredAccuracy] forKey:@"desired_accuracy"];
+            [properties setValue:[NSNumber numberWithInt:self.trackingMode] forKey:@"tracking_mode"];
+            [properties setValue:[NSNumber numberWithLong:locations.count] forKey:@"locations_in_payload"];
+        }
+        // Add the trip start time as trip_id in the location update
+        if(self.tripInProgress) {
+            [properties setValue:[GLManager iso8601DateStringFromDate:self.currentTripStart] forKey:@"trip_id"];
+            [properties setValue:[GLTripModeStore serverValueForModeID:self.currentTripMode] forKey:@"trip_mode"];
         }
 
         // Queue the point in the database

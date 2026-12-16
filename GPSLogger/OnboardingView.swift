@@ -691,7 +691,7 @@ struct OnboardingView: View {
                     SecureField("Access Token", text: $token)
                 }
                 ServerQRCodeButton(current: qrValues, ownTracks: ownTracks,
-                                   setupUsesOwnTracks: GLManager.shared().loggingModeCurrentValue.rawValue == 2, onUse: scan)
+                                   setupUsesOwnTracks: GLManager.shared().loggingMode.rawValue == 2, onUse: scan)
                 DawarichStatusRow(status: bridge.dawarich)
             } footer: {
                 Text(useSetupLink ? "Paste a wherewolf:// or overland:// setup link from your server."
