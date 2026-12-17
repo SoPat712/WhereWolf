@@ -431,7 +431,10 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   UIKit draws only visible landmarks alongside the bars, including during scale easing.
   Local-midnight dividers and weekday labels outrank stop labels, which outrank no-data labels, then time
   labels; time marks coarsen through 1/5/15 minutes, 1 hour and 6 hours to keep at least
-  60 points between labels. Stop capsules use the nearest Wi-Fi Place within
+  60 points between labels. No top-lane label draws cut by an edge: a day, month or year label whose mark has
+  just passed the left edge holds there until it scrolls out, and any other label that does not fit is left out.
+  A day cell or stop capsule cut by an edge keeps its name inside its visible part, or shows none.
+  Stop capsules use the nearest Wi-Fi Place within
   `GLWifiPlaceMatchDistance` of the stay center, then a confirmed Dawarich visit overlapping in time
   and within that distance, otherwise gray `mappin` and a duration. Suggested/declined visits and masked
   coordinates never supply names. Place IDs join the refreshed catalog; symbols use the Wi-Fi name rules.
@@ -447,7 +450,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   than the text and keeping only its symbol in a capsule where capsules collide; a 3-point band under the
   plain ticks marks the span, widened from 6 points at 5 minutes to 22 from an hour but only halfway toward a
   neighbor. At the stops level 28-point capsules at least 24 wide sit on a blue line without overlapping; a name stays
-  on screen while its capsule has room, so a stay that began before the ruler's left edge is still named.
+  on screen while the capsule's visible part has room, so a stay that began before the ruler's left edge is still
+  named; with less room the symbol alone sits inside the visible part, never cut by the edge.
   Back-to-back stops at the same Wi-Fi Place, or touching unnamed ones, less than Coverage's gap apart show as
   one. A silence of at least Coverage's 10-minute gap between stored fixes outside a stop gets a red band and a
   red "No data" label with its length, including at fine scales; a stop explains its own silences, since a
