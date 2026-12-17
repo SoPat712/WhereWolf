@@ -538,16 +538,23 @@ struct DrawerDetailsButton: View {
             willToggle?()
             expanded.toggle()
         } label: {
-            Label("Details", systemImage: expanded ? "info.circle.fill" : "info.circle")
-                .font(.caption.weight(.semibold))
-                .contentTransition(.symbolEffect(.replace))
-                .frame(minHeight: DrawerMetrics.controlContent)
+            // Beside the playback buttons at the largest text sizes, the word broke a few letters a line; the
+            // symbol alone stands in when it does not fit, and VoiceOver keeps the full label.
+            ViewThatFits(in: .horizontal) {
+                Label("Details", systemImage: symbol).lineLimit(1)
+                Image(systemName: symbol)
+            }
+            .font(.caption.weight(.semibold))
+            .contentTransition(.symbolEffect(.replace))
+            .frame(minHeight: DrawerMetrics.controlContent)
         }
         .glassButtonStyle(tint: expanded ? .blue : nil)
         .buttonBorderShape(.capsule)
         .accessibilityLabel("\(expanded ? "Hide" : "Show") \(subject) details")
         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     }
+
+    private var symbol: String { expanded ? "info.circle.fill" : "info.circle" }
 }
 
 // Cards inside the open drawer sit 16 points in from its 46-point corners, so theirs are 30: concentric with
