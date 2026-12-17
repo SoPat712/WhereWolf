@@ -3157,15 +3157,20 @@ private final class HistoryRulerTicks: UIView {
             path.lineWidth = 1
             path.stroke()
             let width = measure(stop.title, font: cellFont)
-            if frame.width >= width + 30 {
-                // The name stays on screen while any room for it does: a stay that began before the ruler's
-                // left edge, such as a night at home, otherwise showed as an unnamed slab.
+            // The name stays on screen while the capsule's visible part has room for it: a stay that began before
+            // the ruler's left edge, such as a night at home, otherwise showed as an unnamed slab. Measured on the
+            // whole capsule, a short visible end pushed the symbol past the edge.
+            let visible = frame.intersection(CGRect(x: 0, y: frame.minY, width: bounds.width, height: frame.height))
+            if visible.width >= width + 30 {
                 let x = min(max(frame.minX + 8, 8), frame.maxX - width - 22)
                 symbol(for: stop)?.draw(in: CGRect(x: x, y: frame.midY - 5.5, width: 11, height: 11))
                 (stop.title as NSString).draw(at: CGPoint(x: x + 15, y: frame.midY - cellFont.lineHeight / 2),
                                               withAttributes: [.font: cellFont, .foregroundColor: color])
-            } else {
+            } else if visible.width >= frame.width - 0.5 {
                 symbol(for: stop)?.draw(in: CGRect(x: frame.midX - 5.5, y: frame.midY - 5.5, width: 11, height: 11))
+            } else if visible.width >= 15 {
+                let x = min(max(frame.midX - 5.5, visible.minX + 2), visible.maxX - 13)
+                symbol(for: stop)?.draw(in: CGRect(x: x, y: frame.midY - 5.5, width: 11, height: 11))
             }
             targets.append(.init(frame: frame, stretch: stretch(stop), priority: 1))
         }
@@ -3212,17 +3217,28 @@ private final class HistoryRulerTicks: UIView {
             let letter = String(calendar.shortWeekdaySymbols[weekday - 1].prefix(1))
             let number = String(calendar.component(.day, from: cell.day))
             let muted = weekday == 1 || weekday == 7
+            // A cell cut by an edge keeps its name inside the visible part, or shows none: centered on the whole
+            // cell, the edge cut it to a lone digit.
+            let shownLeft = max(left, 0), shownRight = min(right, bounds.width)
+            func centered(_ content: CGFloat) -> CGFloat? {
+                if shownLeft == left && shownRight == right { return frame.midX - content / 2 }
+                guard shownRight - shownLeft >= content + 4 else { return nil }
+                return min(max(frame.midX - content / 2, shownLeft + 2), shownRight - content - 2)
+            }
             if width >= 22 {
                 let letterWidth = measure(letter, font: cellFont), numberWidth = measure(number, font: smallFont)
-                let start = frame.midX - (letterWidth + 3 + numberWidth) / 2
-                (letter as NSString).draw(at: CGPoint(x: start, y: top + 2),
-                    withAttributes: [.font: cellFont, .foregroundColor: muted ? UIColor.secondaryLabel : UIColor.label])
-                (number as NSString).draw(at: CGPoint(x: start + letterWidth + 3, y: top + 3.5),
-                    withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
+                if let start = centered(letterWidth + 3 + numberWidth) {
+                    (letter as NSString).draw(at: CGPoint(x: start, y: top + 2),
+                        withAttributes: [.font: cellFont, .foregroundColor: muted ? UIColor.secondaryLabel : UIColor.label])
+                    (number as NSString).draw(at: CGPoint(x: start + letterWidth + 3, y: top + 3.5),
+                        withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
+                }
             } else if width >= 10 {
                 let letterWidth = measure(letter, font: smallFont)
-                (letter as NSString).draw(at: CGPoint(x: frame.midX - letterWidth / 2, y: top + 3),
-                    withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
+                if let start = centered(letterWidth) {
+                    (letter as NSString).draw(at: CGPoint(x: start, y: top + 3),
+                        withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
+                }
             }
             if width >= 26 {
                 var dot = left + 5
@@ -3245,15 +3261,26 @@ private final class HistoryRulerTicks: UIView {
         guard labels else { return }
         var labelsOut: [(text: String, color: UIColor, stretch: HistoryRulerStretch?)] = []
         var candidates: [HistoryRulerLabelLayout.Candidate] = []
-        for label in monthLabels where label.x + 3 + measure(label.text) <= bounds.width {
-            context.setStrokeColor(UIColor.label.withAlphaComponent(0.5).cgColor)
-            context.setLineWidth(1)
-            context.move(to: CGPoint(x: label.x, y: 0)); context.addLine(to: CGPoint(x: label.x, y: Self.laneHeight)); context.strokePath()
-            candidates.append(.init(id: labelsOut.count, priority: .month, frame: CGRect(x: label.x + 3, y: 0, width: measure(label.text), height: 16)))
+        // As in the other levels, a label whose start has just passed the left edge holds there, and one that
+        // would run past the right edge is left out; drawn where it fell, the edge cut "Dec 13" to ")ec 13".
+        func placed(_ x: CGFloat, _ text: String) -> CGRect? {
+            let width = measure(text), start = x + 3
+            guard start + width > 0, max(0, start) + width <= bounds.width + 0.5 else { return nil }
+            return CGRect(x: max(0, start), y: 0, width: width, height: 16)
+        }
+        for label in monthLabels {
+            guard let frame = placed(label.x, label.text) else { continue }
+            if label.x >= 0 {
+                context.setStrokeColor(UIColor.label.withAlphaComponent(0.5).cgColor)
+                context.setLineWidth(1)
+                context.move(to: CGPoint(x: label.x, y: 0)); context.addLine(to: CGPoint(x: label.x, y: Self.laneHeight)); context.strokePath()
+            }
+            candidates.append(.init(id: labelsOut.count, priority: .month, frame: frame))
             labelsOut.append((label.text, .label, label.stretch))
         }
-        for label in weekLabels where label.x + 3 + measure(label.text) <= bounds.width {
-            candidates.append(.init(id: labelsOut.count, priority: .day, frame: CGRect(x: label.x + 3, y: 0, width: measure(label.text), height: 16)))
+        for label in weekLabels {
+            guard let frame = placed(label.x, label.text) else { continue }
+            candidates.append(.init(id: labelsOut.count, priority: .day, frame: frame))
             labelsOut.append((label.text, .secondaryLabel, nil))
         }
         for placement in HistoryRulerLabelLayout.resolve(candidates) {
@@ -3360,9 +3387,11 @@ private final class HistoryRulerTicks: UIView {
             let width = measure(text)
             // A sliver of a year before the next divider drops its own label rather than the next year's.
             let nextStart = landmarks.yearCells.first { $0.start > interval.start }.map { self.x(at: $0.range.lowerBound) } ?? bounds.width
-            guard x + 3 >= lastLabelEnd + 6, x + 3 + width <= min(bounds.width, nextStart - 4) else { continue }
-            lastLabelEnd = x + 3 + width
-            (text as NSString).draw(at: CGPoint(x: x + 3, y: 2), withAttributes: [.font: font, .foregroundColor: UIColor.label])
+            // A year that began just past the left edge holds its label there instead of drawing it cut.
+            let start = max(0, x + 3)
+            guard start >= lastLabelEnd + 6, start + width <= min(bounds.width, nextStart - 4) else { continue }
+            lastLabelEnd = start + width
+            (text as NSString).draw(at: CGPoint(x: start, y: 2), withAttributes: [.font: font, .foregroundColor: UIColor.label])
         }
     }
 
@@ -3430,11 +3459,15 @@ private final class HistoryRulerTicks: UIView {
         var candidates: [HistoryRulerLabelLayout.Candidate] = []
         func add(_ text: String, at x: CGFloat, priority: HistoryRulerLabelLayout.Priority,
                  symbol: UIImage? = nil, symbolAt symbolX: CGFloat? = nil, color: UIColor = .secondaryLabel,
-                 hairline: CGFloat? = nil, stretch: HistoryRulerStretch? = nil, capsule: Bool = false) {
+                 hairline: CGFloat? = nil, stretch: HistoryRulerStretch? = nil, capsule: Bool = false,
+                 sticky: Bool = false) {
             let padding: CGFloat = capsule ? 12 : 0
             let width = measure(text) + (symbol == nil ? 0 : 14) + padding
-            let frame = CGRect(x: x, y: 0, width: width, height: capsule ? 18 : 16)
-            guard frame.maxX >= 0, frame.minX <= bounds.width else { return }
+            var frame = CGRect(x: x, y: 0, width: width, height: capsule ? 18 : 16)
+            // No label draws cut by an edge: a day, month or year whose start has just passed the left edge
+            // keeps naming its period there until it has scrolled out of sight; any other label is left out.
+            if sticky, frame.minX < 0, frame.maxX > 0 { frame.origin.x = 0 }
+            guard frame.minX >= -0.5, frame.maxX <= bounds.width + 0.5 else { return }
             candidates.append(.init(id: labels.count, priority: priority, frame: frame,
                 symbolFrame: symbol.map { _ in CGRect(x: symbolX ?? x, y: 0, width: capsule ? 22 : 14, height: capsule ? 18 : 16) },
                 capsule: capsule))
@@ -3461,7 +3494,7 @@ private final class HistoryRulerTicks: UIView {
             for mark in spacedMarks(marks) {
                 let x = x(at: landmarks.markPosition(mark, mapping: mapping))
                 add(landmarks.text(for: mark), at: x + 3, priority: priority, color: .label, hairline: x,
-                    stretch: landmarks.stretch(frame: frame, at: mark.time))
+                    stretch: landmarks.stretch(frame: frame, at: mark.time), sticky: true)
             }
         }
         let dayMarks = landmarks.isServerRuler ? spacedMarks(landmarks.days)
@@ -3476,7 +3509,7 @@ private final class HistoryRulerTicks: UIView {
             context.strokePath()
             // Use the boundary's actual date even while its fine-scale label sits at the next fix.
             add(landmarks.text(for: day), at: x + 3, priority: .day,
-                stretch: landmarks.stretch(frame: .day, at: day.time))
+                stretch: landmarks.stretch(frame: .day, at: day.time), sticky: true)
         }
         if firstFixVisible {
             let startX = x(at: 0)
