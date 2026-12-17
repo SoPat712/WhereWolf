@@ -521,8 +521,15 @@ final class HistoryLandmarks {
                                symbol: name?.symbol ?? "mappin", color: name?.color ?? "gray", nameID: name?.identity)
         }
         if let ruler {
-            let visits = ruler.snapshot.days.filter { ruler.snapshot.points[$0.day] == nil }
-                .flatMap(\.stops).filter { $0.startedAt < ruler.phoneStart }
+            // A day's visits stand until its downloaded windows cover them: the first pages of a day hold only a
+            // few hours, and replacing every visit with the stays found in them took the day's stops off the
+            // ruler until the last page arrived.
+            let visits = ruler.snapshot.days.flatMap { day -> [ServerHistoryInterval] in
+                let coverage = ruler.snapshot.points[day.day] == nil ? [] : ruler.snapshot.coverage(on: day.day)
+                return day.stops.filter { visit in
+                    !coverage.contains { $0.start <= visit.startedAt && $0.end >= visit.endedAt }
+                }
+            }.filter { $0.startedAt < ruler.phoneStart }
             if !visits.isEmpty {
                 detected.removeAll { stop in
                     stop.departure < ruler.phoneStart && visits.contains {
