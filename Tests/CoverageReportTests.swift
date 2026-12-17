@@ -27,9 +27,10 @@ final class CoverageReportTests: XCTestCase {
         XCTAssertEqual(value.gaps.map(\.duration), [601, 601])
         XCTAssertEqual(value.longestGap, 601)
     }
-    func testStopAndOffArePausedNeverGaps() {
+    func testStopIsOffAndNeverAGap() {
         let value = report([0], [(0, .stop)])
-        XCTAssertEqual(value.spans.map(\.kind), [.paused]); XCTAssertTrue(value.gaps.isEmpty)
+        XCTAssertEqual(value.spans.map(\.kind), [.off]); XCTAssertTrue(value.gaps.isEmpty)
+        XCTAssertEqual(report([], [(0, .start), (600, .pause), (1200, .stop)]).spans.map(\.kind), [.recorded, .paused, .off])
     }
     func testUnknownBeforeFirstTransitionIsExplicit() {
         let value = report([], [(1800, .start)])

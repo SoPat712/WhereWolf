@@ -886,9 +886,10 @@ enum SettingsHelpTopic: String {
             ]
         case .coverage:
             return [
-                .init("Recorded, Paused and Gaps", "Recorded spans join accepted fixes up to ten minutes apart.",
+                .init("Recorded, Paused, Off and Gaps", "Recorded spans join accepted fixes up to ten minutes apart.",
                       notes: ["Gap: over 10 minutes silent while recording was expected",
-                              "Paused: Stop, off, pauses, event-only modes or lost access",
+                              "Paused: pauses, event-only modes or lost access",
+                              "Off: tracking turned off",
                               "Unknown: before the log began",
                               "Gaps can come from suspension, reception or filters"],
                       source: .implementation),

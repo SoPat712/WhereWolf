@@ -29,8 +29,10 @@ struct CoverageView: View {
                             CoverageTimeline(spans: report.spans, start: window.start, end: window.end) { gap = $0 }
                         }
                     }
-                    HStack {
-                        legend(.green, "Recorded"); legend(.orange, "Paused"); legend(.red, "Gap"); legend(.gray, "Unknown")
+                    // Five entries outgrow one row at large text sizes; they stack instead.
+                    ViewThatFits(in: .horizontal) {
+                        HStack { legendItems }
+                        VStack(alignment: .leading, spacing: 4) { legendItems }
                     }
                     .font(.caption2)
                 }
@@ -92,8 +94,13 @@ struct CoverageView: View {
             .presentationDetents([.medium, .large])
         }
     }
-    private func legend(_ color: Color, _ title: String) -> some View {
-        HStack(spacing: 3) { Circle().fill(color).frame(width: 5, height: 5); Text(title) }
+    @ViewBuilder private var legendItems: some View {
+        ForEach([CoverageSpan.Kind.recorded, .paused, .off, .gap, .unknown], id: \.self) { kind in
+            HStack(spacing: 3) {
+                Circle().fill(CoverageTimeline.color(kind)).frame(width: 5, height: 5)
+                Text(CoverageTimeline.title(kind)).fixedSize()
+            }
+        }
     }
     private static let durationFormatter: DateComponentsFormatter = {
         let formatter = DateComponentsFormatter()
@@ -138,37 +145,87 @@ struct CoverageView: View {
     }
 }
 
+// VoiceOver reads the bar as one summary of the window, then each gap with its times. The other spans are
+// drawn only: as separate elements they repeated "Recorded" and "Paused" dozens of times, many of them too
+// narrow to see.
 private struct CoverageTimeline: View {
     let spans: [CoverageSpan]
     let start: Date
     let end: Date
     let select: (CoverageSpan) -> Void
     private var duration: Double { max(1, end.timeIntervalSince(start)) }
+    private var visible: [CoverageSpan] { spans.filter { $0.end > start && $0.start < end } }
 
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
                 Color.gray.opacity(0.2)
-                ForEach(spans.filter { $0.end > start && $0.start < end }) { span in
+                    .accessibilityElement()
+                    .accessibilityLabel("Timeline")
+                    .accessibilityValue(summary)
+                ForEach(visible) { span in
                     let a = max(span.start, start), b = min(span.end, end)
                     let width = b.timeIntervalSince(a) / duration * geometry.size.width
                     let offset = a.timeIntervalSince(start) / duration * geometry.size.width
                     if span.kind == .gap {
-                        Button { select(span) } label: { color(span.kind).frame(width: width, height: 30) }
+                        Button { select(span) } label: { Self.color(span.kind).frame(width: width, height: 30) }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Gap from \(span.start.formatted()) to \(span.end.formatted())")
+                            .accessibilityLabel("Gap, \(Self.spoken(span.duration)), \(Self.range(span))")
+                            .accessibilityHidden(width < 1)
                             .offset(x: offset)
                     } else {
-                        color(span.kind).frame(width: width, height: 30).offset(x: offset)
-                            .accessibilityLabel(span.kind.rawValue.capitalized)
+                        Self.color(span.kind).frame(width: width, height: 30).offset(x: offset)
+                            .accessibilityHidden(true)
                     }
                 }
             }
             .clipped()
+            .accessibilityElement(children: .contain)
         }
         .frame(height: 30)
     }
-    private func color(_ kind: CoverageSpan.Kind) -> Color {
-        switch kind { case .recorded: return .green; case .paused: return .orange; case .gap: return .red; case .unknown: return .gray.opacity(0.4) }
+
+    // Totals for this window in legend order, leaving out states with no time.
+    private var summary: String {
+        var totals: [CoverageSpan.Kind: TimeInterval] = [:]
+        var gaps = 0
+        for span in visible {
+            totals[span.kind, default: 0] += min(span.end, end).timeIntervalSince(max(span.start, start))
+            if span.kind == .gap { gaps += 1 }
+        }
+        let parts: [String] = [CoverageSpan.Kind.recorded, .paused, .off, .gap, .unknown].compactMap { kind in
+            guard let total = totals[kind], total >= 1 else { return nil }
+            if kind == .gap { return "\(gaps) \(gaps == 1 ? "gap" : "gaps"), \(Self.spoken(total))" }
+            return "\(Self.title(kind)) \(Self.spoken(total))"
+        }
+        return parts.isEmpty ? "No data" : parts.joined(separator: "; ")
+    }
+
+    private static let spokenFormatter: DateComponentsFormatter = {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.allowedUnits = [.day, .hour, .minute]
+        formatter.maximumUnitCount = 2
+        return formatter
+    }()
+    static func spoken(_ seconds: TimeInterval) -> String {
+        seconds < 60 ? "under a minute" : spokenFormatter.string(from: seconds) ?? ""
+    }
+    static func range(_ span: CoverageSpan) -> String {
+        let sameDay = Calendar.current.isDate(span.start, inSameDayAs: span.end)
+        return "from " + span.start.formatted(date: .abbreviated, time: .shortened)
+            + " to " + span.end.formatted(date: sameDay ? .omitted : .abbreviated, time: .shortened)
+    }
+    static func title(_ kind: CoverageSpan.Kind) -> String {
+        switch kind {
+        case .recorded: return "Recorded"; case .paused: return "Paused"; case .off: return "Off"
+        case .gap: return "Gap"; case .unknown: return "Unknown"
+        }
+    }
+    static func color(_ kind: CoverageSpan.Kind) -> Color {
+        switch kind {
+        case .recorded: return .green; case .paused: return .orange; case .off: return .gray
+        case .gap: return .red; case .unknown: return .gray.opacity(0.4)
+        }
     }
 }
