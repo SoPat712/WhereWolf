@@ -8,6 +8,8 @@ struct HistorySettingsView: View {
     @State private var insightsBytes: Int64 = 0
     @State private var clearingInsights = false
     @State private var insightsClearFailed = false
+    @State private var confirmingServerClear = false
+    @State private var confirmingInsightsClear = false
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -30,40 +32,22 @@ struct HistorySettingsView: View {
                     ProgressView("Reading History Storage…")
                 }
                 if serverHistory.available || serverHistory.storageBytes > 0 {
-                    HStack {
-                        LabeledContent("Server History", value: ByteCountFormatter.string(
-                            fromByteCount: serverHistory.storageBytes, countStyle: .file))
-                        Button("Clear", role: .destructive) {
-                            clearingServerHistory = true
-                            Task {
-                                await serverHistory.clear()
-                                clearingServerHistory = false
-                            }
-                        }
-                        .disabled(clearingServerHistory)
-                        .accessibilityLabel("Clear Server History")
+                    LabeledContent("Server History", value: ByteCountFormatter.string(
+                        fromByteCount: serverHistory.storageBytes, countStyle: .file))
+                    // A row of its own: a Clear button inside the size's row made the whole row a button,
+                    // so a tap on its title cleared the cache.
+                    Button("Clear Server History", role: .destructive) { confirmingServerClear = true }
+                        .disabled(clearingServerHistory || serverHistory.storageBytes == 0)
                         .accessibilityIdentifier("wherewolf.history.clear-server")
-                    }
                     if let error = serverHistory.errorMessage {
                         Text(error).font(.footnote).foregroundStyle(.secondary)
                     }
                 }
                 if insightsBytes > 0 || ShellTabPolicy.showsInsights(status: bridge.dawarich) {
-                    HStack {
-                        LabeledContent("Insights Cache", value: ByteCountFormatter.string(
-                            fromByteCount: insightsBytes, countStyle: .file))
-                        Button("Clear", role: .destructive) {
-                            clearingInsights = true
-                            Task {
-                                do { try await DawarichInsightsCache.shared.clear() }
-                                catch { insightsClearFailed = true }
-                                insightsBytes = await DawarichInsightsCache.shared.storageBytes()
-                                clearingInsights = false
-                            }
-                        }
-                        .disabled(clearingInsights)
-                        .accessibilityLabel("Clear Dawarich Insights Cache")
-                    }
+                    LabeledContent("Insights Cache", value: ByteCountFormatter.string(
+                        fromByteCount: insightsBytes, countStyle: .file))
+                    Button("Clear Insights Cache", role: .destructive) { confirmingInsightsClear = true }
+                        .disabled(clearingInsights || insightsBytes == 0)
                 }
             } header: {
                 SettingsSectionHeader(title: "Storage", topic: .history)
@@ -81,6 +65,32 @@ struct HistorySettingsView: View {
             }
         }
         .navigationTitle("History & Replay")
+        .alert("Clear Server History?", isPresented: $confirmingServerClear) {
+            Button("Clear", role: .destructive) {
+                clearingServerHistory = true
+                Task {
+                    await serverHistory.clear()
+                    clearingServerHistory = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Downloaded history is removed from this iPhone and downloads again when you browse it. Your server keeps its data.")
+        }
+        .alert("Clear Insights Cache?", isPresented: $confirmingInsightsClear) {
+            Button("Clear", role: .destructive) {
+                clearingInsights = true
+                Task {
+                    do { try await DawarichInsightsCache.shared.clear() }
+                    catch { insightsClearFailed = true }
+                    insightsBytes = await DawarichInsightsCache.shared.storageBytes()
+                    clearingInsights = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Saved Insights and photo previews are removed from this iPhone and load again from your server.")
+        }
         .navigationBarTitleDisplayMode(.inline)
         .settingsFormStyle()
         .task(id: scenePhase == .active ? bridge.historyRetentionHours : 0) {
