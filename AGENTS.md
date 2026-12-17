@@ -529,11 +529,12 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   leaves out the year while it is the current one. The chips share `DrawerChip` in `GlassStyle.swift`:
   24-point capsules whose targets reach 44 points, at most 4 into the ruler and the rest into the padding below.
   The scale chip opens a native Menu headed One bar covers: Every point,
-  1 minute, 5 minutes, 15 minutes, 1 hour, 6 hours, then 1 day, 1 week and 1 month where the ladder reaches them,
-  and Whole history. Frame fits may use a continuous scale between detents. Map durations
-  to the nearest step in log space using the bubble's estimate, drop later duplicate
-  steps and check the nearest entry. Menu changes anchor the needle; the chip stays usable while the
-  ruler moves, and a choice made during a drag or coast stops the ruler where it is first. VoiceOver's
+  1 minute, 5 minutes, 15 minutes, 1 hour, 6 hours, 1 day, 1 week and 1 month where the ladder reaches them,
+  and Whole history. Frame fits and menu choices may use a continuous scale between detents. A duration sets
+  the scale at which one bar covers it by the chip's estimate, a duration finer than a point joining Every
+  point, so the chip then reads what the menu named; snapping to the nearest step read 1 hour as 44 minutes or
+  1.4 hours. Drop later entries that share a detent with an earlier one and check the nearest entry. Menu changes
+  anchor the needle; the chip stays usable while the ruler moves, and a choice made during a drag or coast stops the ruler where it is first. VoiceOver's
   value names a containing stop and its arrival and the level shown; keep its
   one-point increment/decrement, add Finer Scale, Coarser Scale and the crumbs' fit actions, and
   announce scale changes. Crumbs are buttons; capsules and cells are fit elements like day labels. Hold and pinch use cached payloads; release loads the

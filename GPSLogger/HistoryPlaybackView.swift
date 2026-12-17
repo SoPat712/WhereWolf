@@ -2308,7 +2308,7 @@ struct HistoryRuler: View {
             Section("One bar covers") {
                 ForEach(history.rulerScaleMenu) { entry in
                     Button {
-                        history.setRulerStep(entry.step)
+                        history.setRulerStep(entry.step, snapping: false)
                     } label: {
                         if entry.selected { Label(entry.title, systemImage: "checkmark") }
                         else { Text(entry.title) }
@@ -2531,21 +2531,21 @@ enum HistoryRulerCoarseDrag {
         }
 
         func menuEntries(interval: TimeInterval, current: Double) -> [MenuEntry] {
-            let longerTargets: [(String, Double)] = [
-                ("1 day", 86_400 / interval), ("1 week", 604_800 / interval), ("1 month", 2_629_800 / interval)
+            let durations: [(String, Double)] = [
+                ("1 minute", 60 / interval), ("5 minutes", 300 / interval), ("15 minutes", 900 / interval),
+                ("1 hour", 3_600 / interval), ("6 hours", 21_600 / interval), ("1 day", 86_400 / interval),
+                ("1 week", 604_800 / interval), ("1 month", 2_629_800 / interval)
             ]
-            // Preserve the original time entries' clamping before deduplication, including at fine scales.
-            // Only the new calendar entries require the ladder to reach their requested duration.
-            let targets: [(String, Double)] = [
-                ("Every point", 1), ("1 minute", 60 / interval), ("5 minutes", 300 / interval),
-                ("15 minutes", 900 / interval), ("1 hour", 3_600 / interval),
-                ("6 hours", 21_600 / interval)
-            ] + longerTargets.filter { $0.1 <= steps[0] } + [("Whole history", steps[0])]
+            // A choice lands where its title says: one bar covers that duration by the chip's estimate, a scale
+            // between the ladder's detents as a frame fit's is. A duration past whole history is left out, since
+            // it would only read as whole history; one finer than a point joins Every point. Entries that would
+            // share a detent show once.
+            let targets: [(String, Double)] = [("Every point", 1)] + durations.filter { $0.1 <= steps[0] }
+                + [("Whole history", steps[0])]
             var seen = Set<Double>()
             var entries: [MenuEntry] = targets.compactMap { title, target in
-                let step = nearestStep(to: target)
-                guard seen.insert(step).inserted else { return nil }
-                return MenuEntry(title: title, step: step, selected: false)
+                guard seen.insert(nearestStep(to: target)).inserted else { return nil }
+                return MenuEntry(title: title, step: min(steps[0], max(1, target)), selected: false)
             }
             if let selected = entries.indices.min(by: {
                 abs(log(entries[$0].step / max(1, current))) < abs(log(entries[$1].step / max(1, current)))
@@ -2752,7 +2752,8 @@ enum HistoryRulerCoarseDrag {
             let points = String(format: "%.0f", pointsPerTick)
             return ScaleLabel(text: "1 bar = \(points) points", accessibility: "1 bar equals \(points) points")
         }
-        let duration = interval * pointsPerTick
+        // A menu choice sets the scale from this estimate; rounding keeps its exact hour from reading 60 min.
+        let duration = (interval * pointsPerTick * 1_000).rounded() / 1_000
         guard duration >= 1 else {
             return ScaleLabel(text: "1 bar ≈ <1 s", accessibility: "1 bar about less than 1 second", everyPoint: pointsPerTick == 1)
         }
