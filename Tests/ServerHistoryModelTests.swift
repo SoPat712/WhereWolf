@@ -161,6 +161,40 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertTrue(fit.position.isFinite)
     }
 
+    func testADaysVisitsStayOnTheRulerUntilItsDownloadedWindowsCoverThem() throws {
+        let home = ServerHistoryInterval(startedAt: first.addingTimeInterval(2 * 3_600),
+                                         endedAt: first.addingTimeInterval(8 * 3_600))
+        let cafe = ServerHistoryInterval(startedAt: first.addingTimeInterval(13 * 3_600),
+                                         endedAt: first.addingTimeInterval(15 * 3_600))
+        func fix(_ id: Int64, _ hours: Double, north: Double) -> RecordedLocation {
+            .init(id: -id, timestamp: first.addingTimeInterval(hours * 3_600), latitude: 40 + north, longitude: -73)
+        }
+        func landmarks(_ server: [RecordedLocation], covered: ServerHistoryWindow) -> HistoryLandmarks {
+            var value = ServerHistorySnapshot(firstDay: first, days: [.init(day: first, pointCount: 200, distance: 9_000,
+                state: .partial, stops: [home, cafe])], calendar: calendar)
+            value.points[first] = server.map { ServerHistoryPoint(location: $0) }
+            value.windows[first] = [.init(window: covered, nextPage: 0, totalPages: 1, coveredUntil: covered.end)]
+            let points = server + phone
+            let ruler = ServerHistoryRuler(points: points, phoneStart: phone[0].timestamp, snapshot: value, now: now)
+            return HistoryLandmarks(points: points, timeline: ReplayTimeline(points: points), places: [],
+                                    calendar: calendar, ruler: ruler)
+        }
+        // The first page holds only the central hour, a drive through neither visit.
+        let drive: [RecordedLocation] = (0..<30).map { fix(Int64($0 + 1), 11.5 + Double($0) / 30, north: Double($0) * 0.01) }
+        let partial = landmarks(drive, covered: .init(start: first.addingTimeInterval(11.5 * 3_600),
+                                                      end: first.addingTimeInterval(12.5 * 3_600)))
+        XCTAssertEqual(partial.stops.map(\.arrival), [home.startedAt, cafe.startedAt],
+                       "A page that does not reach a visit must not take it off the ruler")
+        // Once the day is covered, the downloaded fixes' own stays replace the visits.
+        let night: [RecordedLocation] = (0..<37).map { fix(Int64($0 + 100), 2 + Double($0) / 6, north: 0) }
+        let afternoon: [RecordedLocation] = (0..<13).map { fix(Int64($0 + 200), 13 + Double($0) / 6, north: 0.3) }
+        let day = ServerHistoryWindow(start: first, end: first.addingTimeInterval(86_400))
+        let whole = landmarks(night + drive + afternoon, covered: day)
+        XCTAssertEqual(whole.stops.count, 2)
+        XCTAssertEqual(whole.stops.first?.arrival, home.startedAt)
+        XCTAssertEqual(whole.stops.last?.arrival, cafe.startedAt)
+    }
+
     func testCalendarLabelPrioritiesWinCollisions() {
         let frame = CGRect(x: 0, y: 0, width: 60, height: 16)
         let priorities: [HistoryRulerLabelLayout.Priority] = [.time, .gap, .stop, .day, .month, .year]
