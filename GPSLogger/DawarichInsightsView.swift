@@ -1470,7 +1470,7 @@ private struct InsightsDetailView: View {
                         Text((row.flag.isEmpty ? "" : row.flag + " ") + row.name)
                         if row.isNew { Text("New").foregroundStyle(InsightsPalette.teal) }
                         Spacer()
-                        if let days = row.days { Text("\(days) days") }
+                        if let days = row.days { Text(days == 1 ? "1 day" : "\(days) days") }
                     }
                 }
             }

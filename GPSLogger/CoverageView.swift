@@ -19,7 +19,7 @@ struct CoverageView: View {
             } header: {
                 SettingsSectionHeader(title: "History Window", topic: .coverage)
             } footer: {
-                Text("Bounded by your \(HistorySettingsView.duration(bridge.historyRetentionHours)) history retention. A gap is over 10 minutes without an accepted fix while tracking was on and not paused.")
+                Text("Covers the \(HistorySettingsView.duration(bridge.historyRetentionHours)) of history kept on this iPhone. A gap is over 10 minutes without an accepted fix while tracking was on and not paused.")
             }
             if let report {
                 Section("Timeline") {

@@ -391,7 +391,7 @@ enum DawarichInsights {
         let minutes: Double
         let visits: Int
         var latest: Date? = nil
-        var accessibilityLabel: String { "\(name), \(DawarichInsights.duration(minutes)), \(visits) visits" }
+        var accessibilityLabel: String { "\(name), \(DawarichInsights.duration(minutes)), \(visits) \(visits == 1 ? "visit" : "visits")" }
     }
     struct YearDistance: Identifiable, Equatable {
         let year: Int
@@ -406,7 +406,7 @@ enum DawarichInsights {
         let firstDay: Date?
         var id: String { name }
         var accessibilityLabel: String {
-            name + (days.map { ", \($0) days" } ?? "") + (isNew ? ", new this year" : "")
+            name + (days.map { $0 == 1 ? ", 1 day" : ", \($0) days" } ?? "") + (isNew ? ", new this year" : "")
         }
     }
     enum Detail: Hashable { case months, countries, places, photos, digest }
@@ -678,7 +678,7 @@ enum DawarichInsights {
             }
             if let place = topPlaces.first {
                 result.append(Highlight(kind: .mostTimeAt, title: "Most time at", value: place.name,
-                                        detail: DawarichInsights.duration(place.minutes) + " over \(place.visits) visits",
+                                        detail: DawarichInsights.duration(place.minutes) + " over \(place.visits) \(place.visits == 1 ? "visit" : "visits")",
                                         action: "Places", destination: .places))
             }
             if let streak = overview?.longestStreak, streak.days >= 3 {
