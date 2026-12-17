@@ -798,7 +798,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   sort entire response collections during body evaluation. Only existing
   digests are read. `DawarichInsightsCache` protects and excludes responses/thumbnails from backups and sync,
   with six-hour freshness and 32 MB/64 MB bounds. History & Replay has one Storage section with separate
-  sizes and Clear actions for server history and Insights; neither affects the server or upload queue.
+  sizes and Clear rows for server history and Insights, each confirmed in an alert and on a row of its own (a
+  Clear button beside the size made the whole row a button); neither affects the server or upload queue.
   Non-App Store `-WhereWolfInsightsPreview [loading|partial|nophotos|first|empty]` uses invented fixtures
   without requests or settings writes; `-WhereWolfInsightsPreviewPhoto N` opens the viewer on fixture photo N,
   drawn as the thumbnails' invented artwork, and `-WhereWolfInsightsPreviewDense` fills the calendar's

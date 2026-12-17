@@ -2083,6 +2083,20 @@ final class HistoryPlaybackTests: XCTestCase {
         }
     }
 
+    func testPlayAgainFromTheEndStartsTheNewestDayOver() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let day: TimeInterval = 86_400
+        // Three days of fixes, four on the newest: playing again starts at that day's first fix, not a week back.
+        let times = [0, 3_600, day + 60, day + 7_200, 2 * day + 30, 2 * day + 600, 2 * day + 900, 2 * day + 1_800]
+            .map { Date(timeIntervalSince1970: 1_700_006_400 + $0) }
+        XCTAssertEqual(HistoryPlaybackModel.replayRestartIndex(count: times.count, calendar: calendar) { times[$0] }, 4)
+        // A newest day holding a single fix plays from the day before it.
+        let lone = Array(times[0..<4]) + [Date(timeIntervalSince1970: 1_700_006_400 + 2 * day + 30)]
+        XCTAssertEqual(HistoryPlaybackModel.replayRestartIndex(count: lone.count, calendar: calendar) { lone[$0] }, 2)
+        XCTAssertEqual(HistoryPlaybackModel.replayRestartIndex(count: 1, calendar: calendar) { _ in times[0] }, 0)
+    }
+
     private func locations(_ count: Int) -> [RecordedLocation] {
         let start = Date().addingTimeInterval(-1_000)
         return (0..<count).map {

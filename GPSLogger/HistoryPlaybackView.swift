@@ -1723,6 +1723,25 @@ final class HistoryPlaybackModel {
         return index...index
     }
 
+    /// The first fix of the local day holding the newest one, or of the day before when the newest day holds
+    /// only that fix, so there is something to play.
+    nonisolated static func replayRestartIndex(count: Int, calendar: Calendar = .current,
+                                               timestamp: (Int) -> Date) -> Int {
+        guard count > 1 else { return 0 }
+        let last = count - 1
+        func firstIndex(atOrAfter date: Date) -> Int {
+            var low = 0, high = last
+            while low < high {
+                let mid = (low + high) / 2
+                if timestamp(mid) < date { low = mid + 1 } else { high = mid }
+            }
+            return low
+        }
+        let index = firstIndex(atOrAfter: calendar.startOfDay(for: timestamp(last)))
+        guard index >= last else { return index }
+        return min(firstIndex(atOrAfter: calendar.startOfDay(for: timestamp(last - 1))), last - 1)
+    }
+
     func togglePlayback() {
         stopRollUp()
         if serverRuler != nil, !isPlaying {
@@ -1738,14 +1757,14 @@ final class HistoryPlaybackModel {
         guard consumerActive, points.count > 1 else { return }
         if !isBrowsing { isBrowsing = true }
         if selectedIndex == nil || selectedIndex == points.count - 1 {
+            // Playing again from the end starts that day over: the oldest stored fix could be a week back.
+            let points = points
+            let start = Self.replayRestartIndex(count: points.count) { points[$0].timestamp }
             playbackTime = nil
             playbackFraction = 0
-            setSelection(0)
-            if let first = points.first {
-                rulerTime = first.timestamp
-                let coordinate = ReplayCoordinate(first.coordinate)
-                renderPose = ReplayPose(position: 0, coordinate: coordinate)
-            }
+            setSelection(start)
+            rulerTime = points[start].timestamp
+            renderPose = ReplayPose(position: Double(start), coordinate: ReplayCoordinate(points[start].coordinate))
         }
         guard let selectedPoint else { return }
         if playbackTime == nil { playbackTime = selectedPoint.timestamp.timeIntervalSince1970 }
