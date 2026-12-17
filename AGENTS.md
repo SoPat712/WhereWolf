@@ -766,7 +766,9 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   country (blue without one), at 0.32, 0.5, 0.72 or full strength by quartile of the year's active days,
   drawn in one `Canvas` per half-year block so a phone's cells are about 10 points and can be tapped. A tap
   names the day and its distance with Show in Tracker; otherwise the footer reads active days, longest and
-  current streak. Months are Dawarich's month cards: a season symbol in the month's color, the distance and
+  current streak. When text outgrows the card, month names thin to every second, then every third month,
+  so they never run together; the Less/More legend moves under the heading, the footer stacks one figure a
+  row, and at accessibility sizes the distance card's comparison wraps in full. Months are Dawarich's month cards: a season symbol in the month's color, the distance and
   a 4-point bar for its share of the longest month; a card opens that month in the Tracker and a month
   without data is a dashed tile. Countries are its residency ribbon, a lane a country with each stay as a
   segment of the year over a month axis, falling back to a day meter without periods. Places are ranked rows

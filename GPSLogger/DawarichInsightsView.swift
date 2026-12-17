@@ -523,6 +523,7 @@ private struct InsightsDistanceCard: View {
     let positive: Bool
     let line: String
     @ScaledMetric(relativeTo: .largeTitle) private var size: CGFloat = 40
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     static func signed(_ value: Double) -> String {
         let text = DawarichInsights.number(abs(value))
@@ -547,7 +548,9 @@ private struct InsightsDistanceCard: View {
                 Text(unit).font(.title3).foregroundStyle(.secondary)
             }
             .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 6)
-            Text(line).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            // Two lines hold the comparison at default sizes; accessibility sizes let it wrap in full.
+            Text(line).font(.subheadline).foregroundStyle(.secondary)
+                .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 2)
                 .fixedSize(horizontal: false, vertical: true).padding(.top, 2)
         }
         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
@@ -619,15 +622,26 @@ private struct InsightsActivityCard: View {
 
     var body: some View {
         InsightsCard {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Activity").font(.headline.weight(.medium)).accessibilityAddTraits(.isHeader)
-                Spacer()
-                legend
+            // At large text sizes the legend moves under the heading instead of wrapping beside it.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) {
+                    title
+                    Spacer()
+                    legend
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    title
+                    legend
+                }
             }
             InsightsHeatmapBlock(activity: activity, range: 0..<activity.secondHalf, selection: $selection)
             InsightsHeatmapBlock(activity: activity, range: activity.secondHalf..<activity.days.count, selection: $selection)
             footer
         }
+    }
+
+    private var title: some View {
+        Text("Activity").font(.headline.weight(.medium)).accessibilityAddTraits(.isHeader)
     }
 
     private var legend: some View {
@@ -640,7 +654,7 @@ private struct InsightsActivityCard: View {
             }
             Text("More").padding(.leading, 2)
         }
-        .font(.caption2).foregroundStyle(.secondary).accessibilityHidden(true)
+        .font(.caption2).foregroundStyle(.secondary).fixedSize().accessibilityHidden(true)
     }
 
     @ViewBuilder private var footer: some View {
@@ -666,20 +680,32 @@ private struct InsightsActivityCard: View {
             }
             .frame(minHeight: 44)
         } else {
-            HStack(alignment: .top, spacing: 0) {
-                figure(heat?.activeDays, "Active days")
-                figure(heat?.longestStreak, "Longest streak")
-                figure(heat?.currentStreak, "Current streak")
+            // Three columns while their labels fit; otherwise one row each, the figure before its label.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 0) { figures(stacked: false) }
+                VStack(alignment: .leading, spacing: 6) { figures(stacked: true) }
             }
             .frame(minHeight: 44)
         }
     }
 
-    @ViewBuilder private func figure(_ value: Int?, _ label: String) -> some View {
+    @ViewBuilder private func figures(stacked: Bool) -> some View {
+        figure(heat?.activeDays, "Active days", stacked: stacked)
+        figure(heat?.longestStreak, "Longest streak", stacked: stacked)
+        figure(heat?.currentStreak, "Current streak", stacked: stacked)
+    }
+
+    @ViewBuilder private func figure(_ value: Int?, _ label: String, stacked: Bool) -> some View {
         if let value, value >= 0 {
-            VStack(alignment: .leading, spacing: 1) {
+            let layout = stacked ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 1))
+            layout {
                 Text(value.formatted()).font(.callout.weight(.semibold)).monospacedDigit()
-                Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                if stacked {
+                    Text(label).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore).accessibilityLabel("\(label), \(value)")
@@ -692,6 +718,7 @@ private struct InsightsHeatmapBlock: View {
     let range: Range<Int>
     @Binding var selection: Int?
     @Environment(\.redactionReasons) private var redactionReasons
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .caption2) private var labelHeight: CGFloat = 14
     // July to December can reach 28 weeks; both blocks use that many columns so their cells match.
     private static let columns = 28
@@ -706,8 +733,9 @@ private struct InsightsHeatmapBlock: View {
         VStack(alignment: .leading, spacing: 3) {
             GeometryReader { geometry in
                 let pitch = geometry.size.width / Self.units * (1 + Self.gap)
+                let step = labelStep(pitch: pitch)
                 ForEach(Array(activity.monthStarts.enumerated()), id: \.offset) { month, start in
-                    if range.contains(start), Self.monthNames.indices.contains(month) {
+                    if range.contains(start), Self.monthNames.indices.contains(month), month % step == 0 {
                         Text(Self.monthNames[month]).font(.caption2).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                             .offset(x: CGFloat((offset + start - range.lowerBound) / 7) * pitch)
                     }
@@ -739,6 +767,24 @@ private struct InsightsHeatmapBlock: View {
             .accessibilityLabel("Activity calendar, \(monthSpan)")
             .accessibilityHint("Tap a day to see its distance")
         }
+    }
+
+    // Every month's name while they fit between their columns, else every second, then every quarter's; at
+    // accessibility text sizes the names ran together ("MayJun").
+    private func labelStep(pitch: CGFloat) -> Int {
+        let font = UIFont.preferredFont(forTextStyle: .caption2,
+                                        compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize)))
+        let months = activity.monthStarts.enumerated().filter { range.contains($0.element) && Self.monthNames.indices.contains($0.offset) }
+        func column(_ start: Int) -> CGFloat { CGFloat((offset + start - range.lowerBound) / 7) * pitch }
+        for step in [1, 2, 3] {
+            let shown = months.filter { $0.offset % step == 0 }
+            let fits = zip(shown, shown.dropFirst()).allSatisfy { left, right in
+                let width = (Self.monthNames[left.offset] as NSString).size(withAttributes: [.font: font]).width
+                return column(right.element) - column(left.element) >= width + 4
+            }
+            if fits { return step }
+        }
+        return 6
     }
 
     private var monthSpan: String {
