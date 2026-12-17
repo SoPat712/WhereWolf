@@ -1037,7 +1037,10 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   pinned photo's card, which takes touches only inside its rounded shape.
   Move the native attribution views in UIKit without changing map margins or
   the camera projection. Give Legal a 44-point touch target, try its native
-  accessibility action, and fall back to Apple's Maps legal page if unavailable.
+  accessibility action, and fall back to Apple's Maps legal page if unavailable. The map's accessibility
+  elements keep one element per label and place, preferring the copy MapKit's map element lists, and drop
+  MapKit's own Legal link while that target shows: MapKit lists the user location beside its map element,
+  which lists it again, so VoiceOver met "My Location" three times and Legal twice.
 - **`WhereWolfLocationEngine`** uses iOS 17 `CLLocationUpdate.liveUpdates` for
   Best accuracy with automatic pausing. An active or stale trip or widget-backed tracking activity
   (Status, Minimal, or Blank with Lock Screen Card on) supports background updates
