@@ -822,8 +822,12 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   hint; disclose that the server receives a real current-location point.
 - **Coverage**: native Form and Swift Charts use archive timestamps, current queue count
   and local send outcomes. A gap exceeds ten minutes between accepted fixes while
-  recording is expected; pause/off spans and time before the state log began are
-  separate. Gaps can also reflect reception or filters, not only system suspension.
+  recording is expected; paused spans (pauses, event-only modes, lost access), off spans (tracking
+  stopped) and time before the state log began are separate. Gaps can also reflect reception or
+  filters, not only system suspension. VoiceOver reads each timeline bar as one element whose value
+  totals the window's states, then each gap at least a point wide as a button with its length and
+  times; the other spans are hidden, since one element per span repeated "Recorded" and "Paused"
+  dozens of times, mostly too narrow to see. The legend stacks when it outgrows one row.
   `TrackingTransitionLog` writes coordinate-free start/stop/pause/resume transitions
   and send categories on a serial queue with protected atomic writes and backup
   exclusion. Retain the history window, at most 2,000 transitions and 20,000 sends;

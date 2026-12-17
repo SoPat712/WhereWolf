@@ -111,7 +111,7 @@ struct CoverageLogSnapshot: Codable, Equatable {
 }
 
 struct CoverageSpan: Identifiable, Equatable {
-    enum Kind: String { case recorded, paused, gap, unknown }
+    enum Kind: String { case recorded, paused, off, gap, unknown }
     let start: Date
     let end: Date
     let kind: Kind
@@ -173,7 +173,7 @@ struct CoverageReport {
             while eventIndex < events.count && events[eventIndex].date <= a { state = events[eventIndex]; eventIndex += 1 }
             while pointIndex < points.count && points[pointIndex] < a { pointIndex += 1 }
             guard let state else { add(.unknown, a, b); continue }
-            guard state.recording else { add(.paused, a, b); continue }
+            guard state.recording else { add(state.kind == .stop ? .off : .paused, a, b); continue }
             var cursor = a
             // Include the last accepted point before a day/window boundary, but never before a resume.
             var lastFix = previousFix(at: a, since: state.date) ?? a
