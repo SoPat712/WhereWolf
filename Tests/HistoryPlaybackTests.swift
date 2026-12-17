@@ -609,7 +609,7 @@ final class HistoryPlaybackTests: XCTestCase {
         let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
         let entries = detents.menuEntries(interval: 30, current: 20)
         XCTAssertEqual(entries.map(\.title), ["Every point", "1 minute", "5 minutes", "15 minutes", "1 hour", "6 hours", "Whole history"])
-        XCTAssertEqual(entries.map(\.step), [1, 2, 10, 20, 100, 1_000, 2_000])
+        XCTAssertEqual(entries.map(\.step), [1, 2, 10, 30, 120, 720, 2_000])
         XCTAssertEqual(entries.filter(\.selected).map(\.title), ["15 minutes"])
         for entry in entries {
             XCTAssertEqual(detents.menuEntries(interval: 30, current: entry.step).filter(\.selected).map(\.step), [entry.step])
@@ -622,11 +622,12 @@ final class HistoryPlaybackTests: XCTestCase {
         let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
         let entries = detents.menuEntries(interval: 3_600, current: 5)
         XCTAssertEqual(entries.map(\.title), ["Every point", "6 hours", "1 day", "1 week", "1 month", "Whole history"])
-        XCTAssertEqual(entries.map(\.step), [1, 5, 20, 200, 1_000, 2_000])
+        XCTAssertEqual(entries.map(\.step), [1, 6, 24, 168, 730.5, 2_000])
         XCTAssertEqual(entries.filter(\.selected).map(\.title), ["6 hours"])
         let short = HistoryRulerCoarseDrag.Detents(tickCount: 50, rulerWidth: 350)
-        XCTAssertEqual(short.menuEntries(interval: 30, current: 5).map(\.title), ["Every point", "1 minute", "5 minutes"])
-        XCTAssertEqual(short.menuEntries(interval: 30, current: 5).filter(\.selected).map(\.title), ["5 minutes"])
+        XCTAssertEqual(short.menuEntries(interval: 30, current: 5).map(\.title), ["Every point", "1 minute", "Whole history"],
+                       "Five minutes would only read as the whole history")
+        XCTAssertEqual(short.menuEntries(interval: 30, current: 5).filter(\.selected).map(\.title), ["Whole history"])
         let single = HistoryRulerCoarseDrag.Detents(tickCount: 1, rulerWidth: 350)
         XCTAssertEqual(single.menuEntries(interval: 30, current: 1), [.init(title: "Every point", step: 1, selected: true)])
     }
@@ -1043,7 +1044,7 @@ final class HistoryPlaybackTests: XCTestCase {
         }
     }
 
-    func testRulerScaleNamesTheAverageTimePerPointWhereverTheNeedleIs() {
+    func testRulerScaleNamesTheAverageTimePerPointWhereverTheNeedleIs() throws {
         // Ten fixes a minute apart on a drive, then one more after a long stop: 6,600 seconds over ten steps.
         let offsets = (0..<10).map { Double($0) * 60 } + [6_600]
         let timestamps = offsets.map { Date(timeIntervalSince1970: $0) }
@@ -1065,7 +1066,40 @@ final class HistoryPlaybackTests: XCTestCase {
             timestampAt: { timestamps[$0] }, emptyInterval: 1_800)
         XCTAssertEqual(interval, 660)
         let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
-        XCTAssertEqual(detents.menuEntries(interval: interval!, current: 5).first { $0.title == "1 hour" }?.step, 5)
+        let hour = try XCTUnwrap(detents.menuEntries(interval: interval!, current: 5).first { $0.title == "1 hour" })
+        XCTAssertEqual(hour.step, 3_600 / 660, accuracy: 1e-9)
+        XCTAssertEqual(label(hour.step).buttonText, "≈ 1 h per bar", "The chip reads the duration the menu named")
+    }
+
+    func testEveryMenuChoiceReadsBackAsTheDurationItNames() throws {
+        let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
+        let expected = ["1 minute": "≈ 1 min per bar", "5 minutes": "≈ 5 min per bar", "15 minutes": "≈ 15 min per bar",
+                        "1 hour": "≈ 1 h per bar", "6 hours": "≈ 6 h per bar", "1 day": "≈ 1 d per bar",
+                        "1 week": "≈ 7 d per bar"]
+        for interval in [7.0, 13, 29.3, 41, 47.9] {
+            let timestamps = (0..<20_000).map { Date(timeIntervalSince1970: Double($0) * interval) }
+            for entry in detents.menuEntries(interval: interval, current: 1) {
+                guard let text = expected[entry.title] else { continue }
+                let label = HistoryRulerCoarseDrag.scaleLabel(pointsPerTick: entry.step, pointCount: timestamps.count,
+                    timestampAt: { timestamps[$0] }, emptyInterval: 1_800)
+                XCTAssertEqual(label.buttonText, text, "\(entry.title) at \(interval) s per point")
+            }
+        }
+    }
+
+    @MainActor func testAMenuChoiceSetsTheScaleItNamesAndKeepsTheNeedle() throws {
+        let (model, _) = replay(at: (0..<2_000).map { Double($0) * 20 })
+        model.beginRulerInteraction()
+        model.scrub(rulerPosition: 250.25, liveEdge: Date())
+        model.endRulerInteraction(at: 250.25, onLive: { XCTFail("Unexpected Live") })
+        let time = model.rulerTime
+        let entry = try XCTUnwrap(model.rulerScaleMenu.first { $0.title == "1 hour" })
+        model.setRulerStep(entry.step, snapping: false)
+        XCTAssertEqual(model.rulerScaleLabel.buttonText, "≈ 1 h per bar")
+        XCTAssertEqual(model.rulerScaleMenu.filter(\.selected).map(\.title), ["1 hour"])
+        XCTAssertEqual(model.rulerPosition, 250.25)
+        XCTAssertEqual(model.rulerTime, time)
+        XCTAssertEqual(model.rulerZoom?.pointsPerBar ?? 0, entry.step, accuracy: 1e-9)
     }
 
     func testALongStopWithFewFixesWidensPastTheNeedleWithoutOverlappingItsNeighbors() {
