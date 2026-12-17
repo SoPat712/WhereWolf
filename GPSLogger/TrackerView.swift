@@ -28,25 +28,26 @@ struct TrackerView: View {
                         .transition(controlsSwap)
                 } else {
                     VStack(spacing: 8) {
-                        HStack(spacing: 8) {
-                            trackingButton
-                            DrawerDetailsButton(expanded: $showingDetails, subject: "location", willToggle: history.stopRuler)
-                            Button { bridge.retryPendingUpload() } label: {
-                                HStack(spacing: 5) {
-                                    if let uploadProblemSymbol {
-                                        Image(systemName: uploadProblemSymbol)
-                                            .foregroundStyle(.orange)
-                                            .accessibilityHidden(true)
-                                    }
-                                    Text(bridge.uploadPresentation.buttonTitle)
-                                }
-                                .font(.caption.weight(.semibold))
-                                .frame(minHeight: DrawerMetrics.controlContent)
+                        // At the largest text sizes a single row broke its labels mid-word, a few letters a
+                        // line: the row gives way to the tracking button above the other two, then to a column.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                trackingButton
+                                detailsButton
+                                sendButton
                             }
-                            .glassButtonStyle()
-                            .buttonBorderShape(.capsule)
-                            .disabled(!bridge.uploadPresentation.canSend)
-                            .accessibilityValue(uploadProblemSymbol == nil ? "\(bridge.queueCount) points waiting" : uploadSummary)
+                            VStack(spacing: 8) {
+                                trackingButton
+                                HStack(spacing: 8) {
+                                    detailsButton
+                                    sendButton
+                                }
+                            }
+                            VStack(spacing: 8) {
+                                trackingButton
+                                detailsButton
+                                sendButton
+                            }
                         }
                         .controlSize(.small)
                         .frame(minHeight: 44)
@@ -85,8 +86,8 @@ struct TrackerView: View {
     }
 
     private var statusLine: String {
-        let state = bridge.trackingEnabled ? bridge.engineStatus + " · " + bridge.authorizationStatus : "Tracking paused"
-        guard bridge.lastLocationAge != "–" else { return "\(state) · Waiting for a location" }
+        let state = bridge.trackingEnabled ? bridge.engineStatus + " · " + bridge.authorizationStatus : "Tracking off"
+        guard bridge.lastLocationAge != "–" else { return bridge.trackingEnabled ? "\(state) · Waiting for a location" : state }
         return "\(state) · Updated \(bridge.lastLocationAge) ago"
     }
 
@@ -224,6 +225,29 @@ struct TrackerView: View {
         if bridge.waitingForWifi && bridge.queueCount > 0 { return "Waiting for Wi-Fi" }
         if bridge.pendingUploads { return "Pending" }
         return "Up to date"
+    }
+
+    private var detailsButton: some View {
+        DrawerDetailsButton(expanded: $showingDetails, subject: "location", willToggle: history.stopRuler)
+    }
+
+    private var sendButton: some View {
+        Button { bridge.retryPendingUpload() } label: {
+            HStack(spacing: 5) {
+                if let uploadProblemSymbol {
+                    Image(systemName: uploadProblemSymbol)
+                        .foregroundStyle(.orange)
+                        .accessibilityHidden(true)
+                }
+                Text(bridge.uploadPresentation.buttonTitle)
+            }
+            .font(.caption.weight(.semibold))
+            .frame(minHeight: DrawerMetrics.controlContent)
+        }
+        .glassButtonStyle()
+        .buttonBorderShape(.capsule)
+        .disabled(!bridge.uploadPresentation.canSend)
+        .accessibilityValue(uploadProblemSymbol == nil ? "\(bridge.queueCount) points waiting" : uploadSummary)
     }
 
     private var trackingButton: some View {

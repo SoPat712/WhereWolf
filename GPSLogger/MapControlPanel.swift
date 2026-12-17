@@ -640,10 +640,10 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     private func detents() -> (collapsed: CGFloat, expanded: CGFloat, content: CGFloat) {
         let collapsed = measuredTabsHeight + closedTabsTopMargin + closedTabsBottomMargin
         let openChrome = grabberHeight + measuredTabsHeight + openTabsBottomInset
-        let capacity = max(
-            0,
-            view.bounds.height - openBottomInset() - view.safeAreaInsets.top - minimumTopClearance - openChrome
-        )
+        // The panel's own view reports no top inset, and a tall drawer (Details at large text) grew over the
+        // status bar and Dynamic Island: the window's inset is the one that counts.
+        let topInset = max(view.safeAreaInsets.top, view.window?.safeAreaInsets.top ?? 0)
+        let capacity = max(0, view.bounds.height - openBottomInset() - topInset - minimumTopClearance - openChrome)
         let content = min(measuredContentHeight, capacity)
         return (collapsed, content > 0 ? openChrome + content : collapsed, content)
     }
