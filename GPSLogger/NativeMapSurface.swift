@@ -326,6 +326,85 @@ private final class AttributionMapView: MKMapView {
         }
     }
 
+    // MapKit lists the user location beside its map element, which lists it again, and adds its own Legal link,
+    // so VoiceOver met "My Location" three times in one place and Legal twice: the 44-point button above and
+    // MapKit's 11-point link. Keep one element per label and place, preferring the copy nested in another
+    // element, and only the button while it is shown; the button still activates MapKit's link.
+    private var listingElements = false
+
+    private func distinctElements() -> [Any]? {
+        guard !listingElements else { return nil }
+        listingElements = true
+        defer { listingElements = false }
+        var elements = super.accessibilityElements
+        if elements == nil {
+            let count = super.accessibilityElementCount()
+            guard count > 0, count != NSNotFound else { return nil }
+            elements = (0..<count).compactMap { super.accessibilityElement(at: $0) }
+        }
+        guard let elements else { return nil }
+        let objects = elements.compactMap { $0 as? NSObject }
+        let nested = objects.map { object -> [NSObject] in
+            guard let children = Self.children(of: object), !children.isEmpty else { return [] }
+            return Self.leaves(children, depth: 5)
+        }
+        var seen = Set<String>()
+        var kept: [Any] = []
+        for (index, object) in objects.enumerated() {
+            if object === legalButton { kept.append(object); continue }
+            if !legalButton.isHidden, object.accessibilityTraits.contains(.link) { continue }
+            if nested[index].isEmpty {
+                let key = Self.key(object)
+                let elsewhere = nested.enumerated().contains { other, inner in
+                    other != index && inner.contains { $0 === object || (key != nil && Self.key($0) == key) }
+                }
+                if elsewhere { continue }
+                if let key, !seen.insert(key).inserted { continue }
+            }
+            kept.append(object)
+        }
+        return kept
+    }
+
+    private static func key(_ object: NSObject) -> String? {
+        guard let label = object.accessibilityLabel, !label.isEmpty else { return nil }
+        let frame = object.accessibilityFrame
+        return "\(label)|\(frame.minX.rounded())|\(frame.minY.rounded())|\(frame.width.rounded())|\(frame.height.rounded())"
+    }
+
+    private static func children(of object: NSObject) -> [NSObject]? {
+        if let elements = object.accessibilityElements { return elements.compactMap { $0 as? NSObject } }
+        let count = object.accessibilityElementCount()
+        if count > 0, count != NSNotFound { return (0..<count).compactMap { object.accessibilityElement(at: $0) as? NSObject } }
+        guard let view = object as? UIView, !view.isAccessibilityElement, !view.accessibilityElementsHidden else { return nil }
+        return view.subviews.filter { !$0.isHidden && !$0.accessibilityElementsHidden }
+    }
+
+    private static func leaves(_ objects: [NSObject], depth: Int) -> [NSObject] {
+        objects.flatMap { object -> [NSObject] in
+            guard depth > 0, !object.isAccessibilityElement, let children = children(of: object) else { return [object] }
+            return leaves(children, depth: depth - 1)
+        }
+    }
+
+    override var accessibilityElements: [Any]? {
+        get { distinctElements() ?? super.accessibilityElements }
+        set { super.accessibilityElements = newValue }
+    }
+
+    override func accessibilityElementCount() -> Int {
+        distinctElements()?.count ?? super.accessibilityElementCount()
+    }
+
+    override func accessibilityElement(at index: Int) -> Any? {
+        guard let elements = distinctElements() else { return super.accessibilityElement(at: index) }
+        return elements.indices.contains(index) ? elements[index] : nil
+    }
+
+    override func index(ofAccessibilityElement element: Any) -> Int {
+        guard let elements = distinctElements() else { return super.index(ofAccessibilityElement: element) }
+        return elements.firstIndex { ($0 as AnyObject) === (element as AnyObject) } ?? NSNotFound
+    }
 }
 
 struct NativeMapSurface: UIViewRepresentable {
