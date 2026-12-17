@@ -3317,7 +3317,7 @@ private final class HistoryRulerTicks: UIView {
                 if titleWidth <= room, measure(detail, font: smallFont) <= room {
                     (detail as NSString).draw(at: CGPoint(x: textX, y: detailY), withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
                 } else if periodFrame == .year, titleWidth <= room, tripCount > 0 {
-                    let short = "\(tripCount) trips"
+                    let short = tripCount == 1 ? "1 trip" : "\(tripCount) trips"
                     if measure(short, font: smallFont) <= room {
                         (short as NSString).draw(at: CGPoint(x: textX, y: detailY), withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
                     }
