@@ -943,7 +943,8 @@ Capture only on request; `CAPTURE_SCREENSHOTS=1` writes to `Screenshots/`.
   coordinate and fitting the projected trail below the credit and replay status,
   left of the map controls and above the current drawer, preserving heading and requesting
   the current pitch within MapKit's zoom limits. Fit and return the camera MapKit applies.
-  Only the ruler's Live action exits replay. Overview persists during scrubbing and playback;
+  Only the ruler's Live action exits replay. Play at the newest fix starts that local day over (the day before when it
+  holds only that fix); restarting at the oldest stored fix jumped up to a week back. Overview persists during scrubbing and playback;
   preserve the point-following zoom when toggling back.
   After manual map gestures, the location button first chooses the closer point
   or trail zoom; once anchored it toggles between them. Send explicit camera
