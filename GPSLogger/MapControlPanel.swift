@@ -149,7 +149,7 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     private let usesAuditClock = ProcessInfo.processInfo.environment["WHEREWOLF_UI_AUDIT"] == "1"
     private var auditTime: CFTimeInterval = 0
 #endif
-    private var isDragging = false
+    private var isDragging = false { didSet { FieldLog.setFlag("drawer.drag", on: isDragging) } }
     private var contentInteracting = false
     private var position = Position.expanded
     private var controlsRevision = 0

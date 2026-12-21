@@ -325,6 +325,8 @@ import UIKit
                 await Self.announce(activity, content: nextContent)
             }
         } catch {
+            FieldLog.event("activity.failed", ["kind": "trip", "domain": (error as NSError).domain,
+                                               "code": (error as NSError).code, "restore": action == .restore])
             if action == .restore { runtime.restoreAfterAudioFailed() }
             if action != .restore { NSLog("Couldn't start the trip Live Activity: %@", error.localizedDescription) }
         }

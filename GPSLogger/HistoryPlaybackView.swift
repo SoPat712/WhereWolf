@@ -70,7 +70,7 @@ final class HistoryPlaybackModel {
     }
     private(set) var selectedIndex: Int?
     private(set) var payload: RecordedPayload?
-    private(set) var isPlaying = false
+    private(set) var isPlaying = false { didSet { FieldLog.setFlag("playing", on: isPlaying) } }
     // Playback moves these four every frame. Those frames tell SwiftUI only when the point or the ruler's minute
     // changes, or playback stops; the map and ruler follow every frame through `poseChannel`.
     private(set) var playbackTime: TimeInterval? {
@@ -4496,7 +4496,12 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     private var reportedShelfInterval: DateInterval?
     private var hasReportedShelfInterval = false
     private var shelfIntervalRevision = 0
-    private var shelfScrubbing = false { didSet { if !shelfScrubbing { scrubShelfFrame = nil } } }
+    private var shelfScrubbing = false {
+        didSet {
+            if !shelfScrubbing { scrubShelfFrame = nil }
+            FieldLog.setFlag("shelf.scrub", on: shelfScrubbing)
+        }
+    }
     private var shelfLaidOut = false
     private var chromeLaidOut = true
     private var laidOutRuler = CGRect.null
@@ -4518,11 +4523,11 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     private var appliedRevision = 0
     private var appliedStopRevision: Int?
     private var suppressScroll = false
-    private var dragging = false
-    private var decelerating = false
+    private var dragging = false { didSet { FieldLog.setFlag("ruler.drag", on: dragging) } }
+    private var decelerating = false { didSet { FieldLog.setFlag("ruler.coast", on: decelerating) } }
     private var coastsToLive = false
-    private var coarseDragging = false
-    private var pinching = false
+    private var coarseDragging = false { didSet { FieldLog.setFlag("ruler.hold", on: coarseDragging) } }
+    private var pinching = false { didSet { FieldLog.setFlag("ruler.pinch", on: pinching) } }
     private var pinchStartStep = 1.0
     private var coarseGestureCancelled = false
     private var hold = HistoryRulerCoarseDrag.Hold(at: .zero)

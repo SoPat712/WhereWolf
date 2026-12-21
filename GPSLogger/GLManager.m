@@ -1063,6 +1063,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 }
 
 - (void)recordLocationHealthEvent:(NSDictionary *)event {
+    [FieldLog event:@"location.health" fields:event];
     if(![self.advancedTrackingOptions[@"location_health_log"] boolValue]) return;
     NSMutableDictionary *entry = [event mutableCopy];
     if(!entry[@"time"]) entry[@"time"] = @(NSDate.date.timeIntervalSince1970);
@@ -1496,6 +1497,8 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         }
         [accessor countObjectsUsingBlock:^(long num) { remaining = num; }];
     }];
+    [FieldLog event:@"upload.sent" fields:@{@"points": @(syncedUpdates.count), @"remaining": @(remaining), @"committed": @(removed),
+        @"seconds": @(self.lastSendAttempt ? round(-self.lastSendAttempt.timeIntervalSinceNow * 10) / 10 : -1)}];
 
     if(!removed) {
         self.batchInProgress = NO;
@@ -1741,6 +1744,9 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     if(!transient) self.userDrain = NO;
     self.uploadFailures = MIN(self.uploadFailures + 1, 32);
     self.drainRequests = 0;
+    [FieldLog event:@"upload.failed" fields:@{@"status": @(status), @"domain": error.domain ?: @"", @"code": @(error.code),
+        @"failures": @(self.uploadFailures), @"transient": @(transient),
+        @"seconds": @(self.lastSendAttempt ? round(-self.lastSendAttempt.timeIntervalSinceNow * 10) / 10 : -1)}];
     // Keep persisted status free of server bodies, endpoint URLs and credentials.
     if(address) self.uploadFailureReason = @"The server address is not valid. Check the destination settings.";
     else if(secure) self.uploadFailureReason = @"A secure connection to the server could not be made.";
@@ -1774,6 +1780,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 
 - (void)notifyUploadError:(NSString *)message title:(NSString *)title {
     [TrackingTransitionLog recordErrorCategory:title];
+    [FieldLog event:@"upload.error" fields:@{@"title": title ?: @""}];
     self.lastSendErrorTitle = title;
     self.lastSendErrorMessage = message;
     if(self.lastUploadErrorNotification && -self.lastUploadErrorNotification.timeIntervalSinceNow < 300) return;
@@ -2592,6 +2599,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     if(self.sendBackgroundTask == UIBackgroundTaskInvalid) {
         __weak typeof(self) weakSelf = self;
         self.sendBackgroundTask = [[UIApplication sharedApplication] beginBackgroundTaskWithName:@"GLSendQueue" expirationHandler:^{
+            [FieldLog event:@"upload.backgroundTimeExpired" fields:@{}];
             [weakSelf sendTimeExpired];
         }];
     }
@@ -2953,6 +2961,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     [UIApplication sharedApplication].idleTimerDisabled = [[NSUserDefaults standardUserDefaults] boolForKey:GLScreenLockEnabledDefaultsName];
 
     NSLog(@"Started a trip at %@", startDate);
+    [FieldLog event:@"trip.started" fields:@{@"mode": self.currentTripMode ?: @"", @"appState": @(UIApplication.sharedApplication.applicationState)}];
     
     [self incrementTripMode:self.currentTripMode];
     // Automations start trips in the background too; see writeTripToDB.
@@ -2976,6 +2985,8 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     if(!self.tripInProgress || self.endingTrip) return;
     self.endingTrip = YES;
     _storeNextLocationAsTripStart = NO;
+    [FieldLog event:@"trip.ending" fields:@{@"autopause": @(autopause), @"atStop": @(endDate != nil),
+        @"appState": @(UIApplication.sharedApplication.applicationState)}];
     // Shortcuts and CarPlay automations end trips in the background, where iOS suspends the app as soon as the
     // intent returns. Stay awake until the summary is written, or its preference writes can be lost.
     UIApplication *application = UIApplication.sharedApplication;
@@ -3110,11 +3121,15 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     if(!committed) {
         self.endingTrip = NO;
         NSLog(@"Trip summary could not be saved: %@", self.db.lastError.localizedDescription);
+        [FieldLog event:@"trip.summaryFailed" fields:@{@"domain": self.db.lastError.domain ?: @"", @"code": @(self.db.lastError.code),
+            @"appState": @(UIApplication.sharedApplication.applicationState)}];
         return;
     }
     GLTripStatsAccumulator *stats = [self loadedTripStats];
     [GLTripLog recordTripWithMode:self.currentTripMode start:self.currentTripStart end:end distance:distance
                          topSpeed:stats.topSpeed climb:stats.climb];
+    [FieldLog event:@"trip.ended" fields:@{@"mode": self.currentTripMode ?: @"", @"minutes": @(self.currentTripStart && end ? round([end timeIntervalSinceDate:self.currentTripStart] / 6) / 10 : -1),
+        @"km": @(round(distance / 100) / 10), @"autopause": @(autopause), @"appState": @(UIApplication.sharedApplication.applicationState)}];
     if(autopause) [self notify:@"Trip ended automatically" withTitle:@"Tracker"];
     [self resetStationaryAnchors];
     self.lastTripLocation = nil;

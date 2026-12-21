@@ -120,6 +120,7 @@
 		BB7151AC0000000000000004 /* WifiPlaceNetworksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7151AC0000000000000004 /* WifiPlaceNetworksView.swift */; };
 		BB7151AC0000000000000005 /* WifiPlaceIconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7151AC0000000000000005 /* WifiPlaceIconView.swift */; };
 		C02700000000000000000001 /* TestFlightDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02700000000000000000002 /* TestFlightDiagnostics.swift */; };
+		FE1D00000000000000000001 /* FieldLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE1D00000000000000000002 /* FieldLog.swift */; };
 		C02700000000000000000003 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02700000000000000000004 /* DiagnosticsView.swift */; };
 		C0A100000000000000000003 /* GLTrackingPolicy.m in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000002 /* GLTrackingPolicy.m */; };
 		C0A100000000000000000005 /* WhereWolfUploadScheduler.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000004 /* WhereWolfUploadScheduler.swift */; };
@@ -398,6 +399,7 @@
 		B08800000000000000000056 /* LiveActivityReopenPromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests/LiveActivityReopenPromptTests.swift; sourceTree = SOURCE_ROOT; };
 		B43520312801460797C456DA /* TrackingActivity.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; name = TrackingActivity.entitlements; path = TrackingActivity/TrackingActivity.entitlements; sourceTree = "<group>"; };
 		C02700000000000000000002 /* TestFlightDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPSLogger/TestFlightDiagnostics.swift; sourceTree = SOURCE_ROOT; };
+		FE1D00000000000000000002 /* FieldLog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPSLogger/FieldLog.swift; sourceTree = SOURCE_ROOT; };
 		C02700000000000000000004 /* DiagnosticsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GPSLogger/DiagnosticsView.swift; sourceTree = SOURCE_ROOT; };
 		C0A100000000000000000001 /* GLTrackingPolicy.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GLTrackingPolicy.h; sourceTree = "<group>"; };
 		C0A100000000000000000002 /* GLTrackingPolicy.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = GLTrackingPolicy.m; sourceTree = "<group>"; };
@@ -682,6 +684,7 @@
 			isa = PBXGroup;
 			children = (
 				C02700000000000000000002 /* TestFlightDiagnostics.swift */,
+				FE1D00000000000000000002 /* FieldLog.swift */,
 				C02700000000000000000004 /* DiagnosticsView.swift */,
 				B08800000000000000000001 /* BackgroundRuntime.swift */,
 				B08800000000000000000050 /* LiveActivityAudioPolicy.swift */,
@@ -1053,6 +1056,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C02700000000000000000001 /* TestFlightDiagnostics.swift in Sources */,
+				FE1D00000000000000000001 /* FieldLog.swift in Sources */,
 				C02700000000000000000003 /* DiagnosticsView.swift in Sources */,
 				B0880000000000000000000B /* BackgroundRuntime.swift in Sources */,
 				B08800000000000000000051 /* LiveActivityAudioPolicy.swift in Sources */,

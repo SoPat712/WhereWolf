@@ -190,6 +190,15 @@ final class ServerHistoryStore: ServerHistorySource {
 
     private enum Work: Hashable {
         case hydrate(Date), points(Date, ServerHistoryWindow), summary(Date), track(Date)
+
+        var logName: String {
+            switch self {
+            case .hydrate: "hydrate"
+            case .points: "points"
+            case .summary: "summary"
+            case .track: "track"
+            }
+        }
         var day: Date {
             switch self {
             case .hydrate(let day), .points(let day, _), .summary(let day), .track(let day): return day
@@ -601,6 +610,7 @@ final class ServerHistoryStore: ServerHistorySource {
                         if self.generation == generation { self.progress[day]?.removeAll { $0.window == window } }
                     }
                     guard self.generation == generation, !Task.isCancelled else { return }
+                    FieldLog.event("history.failed", ["work": work.logName, "error": historyLogName(error)])
                     self.retryAfter[work] = self.clock().addingTimeInterval(60)
                 }
             }
@@ -790,4 +800,12 @@ enum ServerHistoryMerge {
             && ids.insert(point.id).inserted { merged.append(point) }
         return merged.sorted { $0.timestamp == $1.timestamp ? $0.id < $1.id : $0.timestamp < $1.timestamp }
     }
+}
+
+/// A history failure's name for the test build's field log: the error case and status, never its description.
+private func historyLogName(_ error: Error) -> String {
+    if let error = error as? DawarichHistoryError { return String(describing: error) }
+    if let error = error as? ServerHistoryCacheError { return "cache.\(error)" }
+    let error = error as NSError
+    return "\(error.domain):\(error.code)"
 }

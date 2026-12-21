@@ -60,6 +60,7 @@ final class SystemLocationBackgroundSession: _WhereWolfLocationBackgroundSession
     private var runningActivity: UInt?
     private var generation = 0
     private var reportedState = "unavailable"
+    private var loggedState = "receiving"
     private var authorization = CLAuthorizationStatus.notDetermined
     private var accuracyAuthorization = CLAccuracyAuthorization.fullAccuracy
     private var liveUpdatesFailureLatched = false
@@ -101,6 +102,10 @@ final class SystemLocationBackgroundSession: _WhereWolfLocationBackgroundSession
     private func setState(_ value: String) {
         guard reportedState != value else { return }
         reportedState = value
+        // Receiving and stationary alternate with every update; log the other states and the recovery from them.
+        let routine: Set<String> = ["receiving", "stationary"]
+        if !(routine.contains(value) && routine.contains(loggedState)) { FieldLog.event("engine.state", ["state": value]) }
+        loggedState = value
         publishState()
     }
 
@@ -156,6 +161,7 @@ final class SystemLocationBackgroundSession: _WhereWolfLocationBackgroundSession
                     self.runningActivity = nil
                     if terminalFailure, !self.liveUpdatesFailureLatched {
                         self.liveUpdatesFailureLatched = true
+                        FieldLog.event("engine.failedOver", [:])
                         self.setState("failed")
                         NotificationCenter.default.post(name: Notification.Name("WhereWolfLiveUpdatesFailed"), object: self)
                     }
@@ -193,6 +199,8 @@ final class SystemLocationBackgroundSession: _WhereWolfLocationBackgroundSession
                 } catch {
                     guard self.wantsUpdates(generation: current) else { return }
                     NSLog("Location updates ended: %@", error.localizedDescription)
+                    FieldLog.event("engine.streamError", ["domain": (error as NSError).domain, "code": (error as NSError).code,
+                                                          "attempt": attempt])
                 }
                 guard self.wantsUpdates(generation: current) else { return }
                 self.setState("failed")

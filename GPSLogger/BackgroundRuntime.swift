@@ -500,6 +500,8 @@ private enum TrackingActivityHandle {
             } else {
                 suppressed = true
                 activityStatus = "Could not start: \(error.localizedDescription)"
+                FieldLog.event("activity.failed", ["kind": "tracking", "domain": (error as NSError).domain,
+                                                   "code": (error as NSError).code])
             }
         }
     }

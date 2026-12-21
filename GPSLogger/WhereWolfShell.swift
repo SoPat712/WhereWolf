@@ -290,6 +290,7 @@ final class WhereWolfShellController: UITabBarController, UITabBarControllerDele
         let previous = currentSelection
         let fromSystem = previous >= 2 && !suppressSystemBar
         currentSelection = index
+        FieldLog.setTab(index >= 0 && index < 4 ? ["Tracker", "Trip", "Settings", "Insights"][index] : String(index))
         loadViewIfNeeded()
         updatingBar = true
         defer { updatingBar = false }

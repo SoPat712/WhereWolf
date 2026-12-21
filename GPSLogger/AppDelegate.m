@@ -59,6 +59,9 @@
     // TestFlight diagnostics: left out of App Store builds (WHEREWOLF_APP_STORE=YES).
     [TestFlightDiagnostics start];
 #endif
+    [FieldLog start];
+    if(launchOptions.count) [FieldLog event:@"launch.options" fields:@{@"location": @(launchOptions[UIApplicationLaunchOptionsLocationKey] != nil),
+        @"keys": [[launchOptions.allKeys valueForKey:@"description"] componentsJoinedByString:@","]}];
     
     if([launchOptions objectForKey:UIApplicationLaunchOptionsLocationKey]) {
         [[GLManager sharedManager] logAction:@"application_launched_with_location"];

@@ -1328,6 +1328,20 @@ Reliability section, setup row and help disappear and its saved choice reads as 
 so read the built Info.plist rather than the source with plist tools. TestFlight reports stay in the
 app container, excluded from backups, until the user explicitly shares one.
 
+The same builds keep a field log (`FieldLog`) for testers: one JSON object a line in Application Support/FieldLog,
+a file per UTC day, 14 days and 20 MB at most, shared from Settings → Diagnostics. A run loop observer times each
+main-thread pass while the app is active; passes over 33 ms are logged as stalls with the tab, any presented screen
+and the flags set at the time (`FieldLog.setFlag`: ruler drag, coast, hold and pinch, shelf scrub, drawer drag,
+playback), and every pass over 8.3 ms counts in a histogram written with each 15-minute heartbeat (memory footprint,
+CPU seconds, app state, engine, queue size) and when the app leaves the foreground. It also logs memory over 256 MB
+in 64 MB steps, memory warnings, thermal and Low Power changes, lifecycle, launch options, every upload's result
+(HTTP status, error domain and code, duration), location health events, unusual location engine states, stream
+errors and fallback, Live Activity request failures, Dawarich history failures, and trip start, end and summary
+saves. Fields are numbers, short names and states only: never coordinates, addresses, credentials, network names or
+response text. It sees main-thread work only; frames the render server drops need an Animation Hitches trace.
+Debug builds leave it out; build one with it by setting
+`WHEREWOLF_DISTRIBUTION_CONDITIONS_NO="WHEREWOLF_TESTFLIGHT_DIAGNOSTICS WHEREWOLF_SILENT_AUDIO"`.
+
 ```bash
 nice -n 10 xcodebuild -jobs 2 -workspace WhereWolf.xcworkspace -scheme WhereWolf \
   -configuration Release -destination 'generic/platform=iOS' WHEREWOLF_APP_STORE=YES archive
