@@ -1,6 +1,6 @@
 //
 //  StatusWidget.swift
-//  WhereWolfLiveActivity
+//  WhereWolfTrackingActivity
 //
 //  A Home Screen and Lock Screen widget showing whether WhereWolf is tracking, the trip in
 //  progress, and how much data is waiting to be sent. It reads the state the app shares in the

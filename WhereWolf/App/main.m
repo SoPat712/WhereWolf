@@ -1,6 +1,6 @@
 //
 //  main.m
-//  GPSLogger
+//  WhereWolf
 //
 //  Created by Aaron Parecki on 9/17/15.
 //  Copyright © 2015 Aaron Parecki. All rights reserved.

@@ -173,8 +173,15 @@ struct SettingsView: View {
                     SettingsRowLabel(title: "Privacy Policy", symbol: "hand.raised.fill", color: .gray)
                 }
                 .foregroundStyle(.primary)
+                NavigationLink { AcknowledgementsView() } label: {
+                    SettingsRowLabel(title: "Acknowledgements", symbol: "doc.text.fill", color: .gray)
+                }
             } header: {
                 Text("Support")
+            } footer: {
+                // Bug reports ask for this.
+                Text("WhereWolf \(WhereWolfLinks.version)")
+                    .textSelection(.enabled)
             }
         }
         .navigationTitle("Settings")

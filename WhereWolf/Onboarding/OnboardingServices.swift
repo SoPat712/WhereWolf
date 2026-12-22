@@ -9,6 +9,10 @@ import WatchConnectivity
 enum WhereWolfLinks {
     static let privacy = URL(string: "https://sopat712.github.io/WhereWolf/privacy/")!
     static let health = URL(string: "x-apple-health://")!
+    static var version: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        return "\(info["CFBundleShortVersionString"] as? String ?? "") (\(info["CFBundleVersion"] as? String ?? ""))"
+    }
 }
 
 extension OnboardingPermissionStatus {

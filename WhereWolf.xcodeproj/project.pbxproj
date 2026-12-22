@@ -106,6 +106,7 @@
 		AAB100000000000000000002 /* HistoryPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB100000000000000000001 /* HistoryPreview.swift */; };
 		AAB100000000000000000004 /* HistoryPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB100000000000000000003 /* HistoryPreviewView.swift */; };
 		AAB100000000000000000006 /* HistoryPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAB100000000000000000005 /* HistoryPreviewTests.swift */; };
+		AE0CEA78E442CA0E4F808B98 /* Acknowledgements.txt in Resources */ = {isa = PBXBuildFile; fileRef = 43D3CFAFB5211C036FC1D8CA /* Acknowledgements.txt */; };
 		AF1AAD4C5CBB80417E8F6F96 /* DawarichInsightsFixtures.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B416AA55ED440F509CED80 /* DawarichInsightsFixtures.swift */; };
 		AF7619AB633D818AD53D1C15 /* TripActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8F54F73CE518F85F9D383BF /* TripActivityAttributes.swift */; };
 		B030BC96F749619DECB8DE60 /* TripModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5114B6E23CBCB270BB8375EC /* TripModes.swift */; };
@@ -211,6 +212,7 @@
 		DF7000000000000000000004 /* ServerHistoryNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF7000000000000000000003 /* ServerHistoryNames.swift */; };
 		DF7000000000000000000006 /* DawarichStopNameTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF7000000000000000000005 /* DawarichStopNameTests.swift */; };
 		E23F46BF79C789B08211F303 /* SharedTripState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CC3037773D353A885327FA /* SharedTripState.swift */; };
+		E5DD925C43576850A9D5B1B0 /* AcknowledgementsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AEBF830ECAD6FB9D59AAA31 /* AcknowledgementsView.swift */; };
 		E7C650B0826A973D9430D5CA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 4B4C34C503F74BA4B4862F77 /* PrivacyInfo.xcprivacy */; };
 		E8AD7EB7542A54DC56C21BA0 /* WorkoutRouteImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C7313CC971BF235A25F4BF0 /* WorkoutRouteImport.swift */; };
 		F11E000000000000000000A2 /* ReplayFlightCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E000000000000000000A1 /* ReplayFlightCamera.swift */; };
@@ -331,6 +333,8 @@
 		2C7313CC971BF235A25F4BF0 /* WorkoutRouteImport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WorkoutRouteImport.swift; sourceTree = "<group>"; };
 		36D2A80EB7610335ABC4A8B1 /* TripModeIcons.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripModeIcons.swift; sourceTree = "<group>"; };
 		3E3B58A80A63E1DB5824D0A8 /* SharedStateObserver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedStateObserver.swift; sourceTree = "<group>"; };
+		43D3CFAFB5211C036FC1D8CA /* Acknowledgements.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = Acknowledgements.txt; sourceTree = "<group>"; };
+		4AEBF830ECAD6FB9D59AAA31 /* AcknowledgementsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AcknowledgementsView.swift; sourceTree = "<group>"; };
 		4B4C34C503F74BA4B4862F77 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4C77E117660C6B9CD7E2F223 /* TripActivityViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripActivityViews.swift; sourceTree = "<group>"; };
 		4CA9E95D988A1EFBA8532E4D /* TripLiveActivityController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripLiveActivityController.swift; sourceTree = "<group>"; };
@@ -766,6 +770,7 @@
 				C0F000000000000000000114 /* SettingsImportView.swift */,
 				C0F000000000000000000102 /* SettingsSync.swift */,
 				0FCAFE00F00D0000000000E4 /* SettingsView.swift */,
+				4AEBF830ECAD6FB9D59AAA31 /* AcknowledgementsView.swift */,
 			);
 			name = Settings;
 			path = Settings;
@@ -864,6 +869,7 @@
 				0FFD31641BAB7A34009B3A03 /* Assets.xcassets */,
 				C25B528FB613DCB4FBF7D384 /* TripModes.xcassets */,
 				4B4C34C503F74BA4B4862F77 /* PrivacyInfo.xcprivacy */,
+				43D3CFAFB5211C036FC1D8CA /* Acknowledgements.txt */,
 			);
 			name = Resources;
 			path = Resources;
@@ -1139,6 +1145,7 @@
 				0FFD31651BAB7A34009B3A03 /* Assets.xcassets in Resources */,
 				58969E383049C44ED5F83EA1 /* TripModes.xcassets in Resources */,
 				788FDA6C23567608ADD200DD /* PrivacyInfo.xcprivacy in Resources */,
+				AE0CEA78E442CA0E4F808B98 /* Acknowledgements.txt in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1334,6 +1341,7 @@
 				5B0A8C122B2744B820E0C1AC /* HistorySettingsView.swift in Sources */,
 				E8AD7EB7542A54DC56C21BA0 /* WorkoutRouteImport.swift in Sources */,
 				33F38E25406E8CD8616FA6D9 /* WorkoutImportView.swift in Sources */,
+				E5DD925C43576850A9D5B1B0 /* AcknowledgementsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

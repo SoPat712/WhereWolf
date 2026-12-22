@@ -2,6 +2,15 @@ import XCTest
 @testable import WhereWolf
 
 final class SettingsReliabilityTests: XCTestCase {
+    func testAppCarriesTheThirdPartyNoticesAndItsVersion() {
+        for text in ["Aaron Parecki", "Esri, Inc.", "Material Symbols", "Flying Meat Inc.", "WITHOUT WARRANTY OF ANY KIND",
+                     "END OF TERMS AND CONDITIONS"] {
+            XCTAssertTrue(AcknowledgementsView.notices.contains(text), text)
+        }
+        XCTAssertNotNil(WhereWolfLinks.version.range(of: #"^\d+(\.\d+)+ \(\d+\)$"#, options: .regularExpression),
+                        WhereWolfLinks.version)
+    }
+
     func testRetryStatusIncludesDeadlineReasonAndEnabledRetryNow() {
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let status = UploadPresentation(retryDate: now.addingTimeInterval(3600),

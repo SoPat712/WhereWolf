@@ -154,8 +154,8 @@ private enum SettingsSource {
         case .locationEngine: return "Apple: Live location updates"
         case .motion: return "Apple: Core Motion activity"
         case .adaptive: return "Traccar: Position filtering"
-        case .readme: return "WhereWolf README: Usage profiles"
-        case .implementation: return "WhereWolf README (published version)"
+        case .readme: return "WhereWolf Tracking Guide"
+        case .implementation: return "WhereWolf Documentation"
         }
     }
 
@@ -176,8 +176,8 @@ private enum SettingsSource {
         case .locationEngine: path = "https://developer.apple.com/videos/play/wwdc2023/10180/"
         case .motion: path = "https://developer.apple.com/documentation/coremotion/cmmotionactivitymanager"
         case .adaptive: path = "https://www.traccar.org/position-filtering/"
-        case .readme: path = "https://github.com/SoPat712/WhereWolf#usage-profiles"
-        case .implementation: path = "https://github.com/SoPat712/WhereWolf#api"
+        case .readme: path = "https://github.com/SoPat712/WhereWolf/blob/main/docs/tracking-guide.md"
+        case .implementation: path = "https://github.com/SoPat712/WhereWolf/tree/main/docs#readme"
         }
         return URL(string: path)!
     }
