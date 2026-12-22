@@ -60,8 +60,8 @@ When using the existing empty entitlement file, also disable the unsupported
 Health/iCloud code paths explicitly:
 
 ```text
-WHEREWOLF_APP_ENTITLEMENTS=GPSLogger/GPSLogger.entitlements
-WHEREWOLF_WIDGET_ENTITLEMENTS=GPSLogger/GPSLogger.entitlements
+WHEREWOLF_APP_ENTITLEMENTS=WhereWolf/Resources/Limited.entitlements
+WHEREWOLF_WIDGET_ENTITLEMENTS=WhereWolf/Resources/Limited.entitlements
 WHEREWOLF_HEALTHKIT_ENABLED=NO
 WHEREWOLF_ICLOUD_ENABLED=NO
 ```

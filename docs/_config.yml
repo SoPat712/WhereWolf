@@ -3,6 +3,13 @@ theme: jekyll-theme-minimal
 url: https://sopat712.github.io
 baseurl: /WhereWolf
 exclude:
+  - README.md
+  - api.md
+  - architecture.md
+  - battery-audit.md
+  - development.md
+  - tracking-guide.md
   - tracking-improvements.md
   - upstream-integration.md
+  - user-guide.md
   - workout-import.md

@@ -17,10 +17,17 @@ build/
 
 # Documentation: only the files listed here belong to the project
 /docs/*
+!/docs/README.md
 !/docs/_config.yml
+!/docs/api.md
+!/docs/architecture.md
+!/docs/battery-audit.md
+!/docs/development.md
 !/docs/index.md
 !/docs/privacy.md
 !/docs/screenshots/
+!/docs/tracking-guide.md
 !/docs/tracking-improvements.md
 !/docs/upstream-integration.md
+!/docs/user-guide.md
 !/docs/workout-import.md

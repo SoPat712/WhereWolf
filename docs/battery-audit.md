@@ -21,10 +21,11 @@ claim to have reproduced that device issue.
 | Background recovery | An optional significant-change monitor accompanies Standard tracking and trips with Always access on supported devices. Both mode already monitors significant changes. Stop and event-only settings retain their existing behavior. | It can provide an OS relaunch trigger after system termination. Events are coarse and delayed; Background App Refresh restrictions and force-quit can prevent relaunch. Energy cost is unmeasured. |
 | Presentation | Scene visibility gates bridge timers, replay reads, trip-map queries and map animation links. Settled links stop. | Foreground map rendering and replay still consume energy. |
 | Uploads | One request at a time, a yield after 20 drain requests, persisted intent/backoff, Retry-After and retained failed records. Optional system processing and connection-return retries reuse this path. | iOS chooses processing opportunities. Network traffic and short send intervals cost energy. |
-| Storage | Each accepted, committed point is copied to a separate replay archive. Retention defaults to 24 hours and can extend to seven days. Payload reads stay bounded; presentation reloads wait during dragging/playback. | Serialization and a local write per point add work. Longer retention increases disk use and initial route work; device energy cost has not been measured. |
+| Storage | Each accepted, committed point is copied to a separate replay archive. Retention runs from 24 hours to seven days; a new install keeps seven days. Payload reads stay bounded; presentation reloads wait during dragging/playback. | Serialization and a local write per point add work. Longer retention increases disk use and initial route work; device energy cost has not been measured. |
 
 All five Usage Presets and their defaults remain unchanged. Advanced choices are
-independent and off by default. Requested accuracy controls acquisition; Max
+independent. They are off by default, except that a new install starts with the recovery and retry
+options listed in the [tracking guide](tracking-guide.md) on. Requested accuracy controls acquisition; Max
 Saved-Point Error filters returned fixes. Keeping only accurate saved points does
 not, by itself, reduce the GPS work used to obtain them.
 
@@ -138,4 +139,4 @@ relaunch or battery savings. Recovery remains off by default.
 - [Apple DTS: Background execution limits](https://developer.apple.com/forums/thread/685525)
 - [Apple: Core Motion activity](https://developer.apple.com/documentation/coremotion/cmmotionactivitymanager)
 - [Apple: Significant-change monitoring](https://developer.apple.com/documentation/corelocation/cllocationmanager/startmonitoringsignificantlocationchanges())
-- [Implementation, options and research](docs/tracking-improvements.md)
+- [Implementation, options and research](tracking-improvements.md)

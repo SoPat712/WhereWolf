@@ -6,7 +6,7 @@ permalink: /privacy/
 
 # WhereWolf Privacy Policy
 
-Effective November 12, 2026
+Effective December 22, 2026
 
 WhereWolf is developed by [SoPat712](https://github.com/SoPat712) (“the developer”).
 This policy describes the WhereWolf iOS app and its companion watch app.
@@ -32,8 +32,8 @@ battery state, and trip information.
 
 WhereWolf stores its pending upload queue, recent location history, active trip
 geometry, and imported workout routes on the device. Trip summaries wait in the
-upload queue after a trip ends. Recent history defaults to 24 hours;
-you can choose a retention period from 24 to 168 hours. That limit applies to
+upload queue after a trip ends. A new install keeps recent history
+for 168 hours (7 days); you can choose a period from 24 to 168 hours. That limit applies to
 recent history, not to the upload queue, trips, or imported workouts. Server
 settings, Wi-Fi places, and other preferences are also saved locally. The server
 URL and token are saved in a local Keychain item.
@@ -166,7 +166,7 @@ through WhereWolf.
 Backup & Sync exports configuration as a JSON file only when you choose Export
 Settings. Include Server URL and Token defaults on and includes custom HTTP headers;
 that file contains your server credential. Turning the option off omits the URL,
-token and custom headers. The file can include Wi-Fi zone names, identifiers and
+token and custom headers. The file can include Wi-Fi Place names, networks and
 configured coordinates, trip modes, notification choices and other preferences.
 It does not include recorded history, the upload queue, trip records, imported
 workouts or Health records. The app or recipient you choose receives the file;
@@ -284,6 +284,13 @@ review a report before sharing it. WhereWolf has no automatic diagnostic-report
 uploader. Apple's own TestFlight feedback and system diagnostic sharing are
 separate and follow your Apple settings and Apple's privacy practices.
 
+TestFlight and development builds also keep an activity log on your device for up
+to 14 days and 20 MB. It records app launches, slow screens, memory use, temperature and Low
+Power Mode state, tracking and upload results, and trip starts and ends. It contains no
+coordinates, server addresses, credentials, network names, or server responses.
+It leaves your device only if you share it from Settings → Diagnostics. App Store
+builds do not include this log.
+
 When you use a share or export action, the recipient or app you choose receives
 the selected data.
 
@@ -308,7 +315,8 @@ accounts. The same permission and destination choices apply to every user.
 ## Changes and contact
 
 Changes to this policy will appear on this page with an updated effective date.
-For privacy questions, contact the developer through a
-[GitHub issue](https://github.com/SoPat712/WhereWolf/issues).
+For privacy questions, email
+[wherewolf@joshpatra.me](mailto:wherewolf@joshpatra.me) or open a
+[GitHub issue](https://github.com/SoPat712/WhereWolf/issues). Issues are public.
 
 [WhereWolf support]({{ '/' | relative_url }})

@@ -179,7 +179,7 @@ confirmation, expiration and retry deadlines. Simulator tests cannot establish
 locked-screen route completeness, real departure latency or battery savings.
 Compare a stationary period, walking, driving, transit, weak GPS and connection
 loss on a physical device with identical base settings and one option changed
-at a time. See [the battery audit](../BATTERY_AUDIT.md).
+at a time. See [the battery audit](battery-audit.md).
 
 Location-health tests cover clock adjustments, retry budgets, paused and adaptive
 tracking, rejected fixes, failed queue commits, background-task expiration,
