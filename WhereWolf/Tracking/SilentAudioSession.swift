@@ -24,6 +24,7 @@ final class SilentAudioSession {
     private(set) var status = "Off"
     private(set) var isPlaying = false
 
+#if WHEREWOLF_SILENT_AUDIO
     @ObservationIgnored private lazy var worker = SilentAudioWorker { [weak self] status, isPlaying in
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -43,8 +44,15 @@ final class SilentAudioSession {
     func retry() {
         worker.retry()
     }
+#else
+    // App Store builds carry no player: iOS allows background audio only for sound people can hear.
+    func setEnabled(_ enabled: Bool) {}
+    func refresh() {}
+    func retry() {}
+#endif
 }
 
+#if WHEREWOLF_SILENT_AUDIO
 private final class SilentAudioWorker: NSObject, AVAudioPlayerDelegate, @unchecked Sendable {
     private let queue = DispatchQueue(label: "me.joshpatra.WhereWolf.silent-audio")
     private let report: @Sendable (String, Bool) -> Void
@@ -312,3 +320,4 @@ private final class SilentAudioWorker: NSObject, AVAudioPlayerDelegate, @uncheck
         }
     }
 }
+#endif

@@ -81,6 +81,10 @@ struct DawarichInsightsView: View {
     }
 
     // Render fixtures: scroll to a section, push a detail page or force a text size at launch.
+#if WHEREWOLF_APP_STORE
+    private static var previewTextSize: DynamicTypeSize? { nil }
+    private func applyPreviewArguments(_ proxy: ScrollViewProxy) async {}
+#else
     private static func previewArgument(_ name: String) -> String? {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: name), index + 1 < arguments.count else { return nil }
@@ -113,6 +117,7 @@ struct DawarichInsightsView: View {
             InsightsPhotoViewerController.open(photo, in: model.snapshot.photos, model: model, onNavigate: onNavigate)
         }
     }
+#endif
 
     // Dawarich picks the period from a row of buttons; here they are this app's glass capsules.
     @ViewBuilder private var periodRow: some View {

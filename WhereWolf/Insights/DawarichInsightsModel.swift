@@ -110,8 +110,12 @@ final class DawarichInsightsModel {
     }
 
     static func requestedPreviewState(arguments: [String] = ProcessInfo.processInfo.arguments) -> PreviewState {
+#if !WHEREWOLF_APP_STORE
         guard let index = arguments.firstIndex(of: "-WhereWolfInsightsPreview"), index + 1 < arguments.count else { return .full }
         return PreviewState(rawValue: arguments[index + 1]) ?? .full
+#else
+        return .full
+#endif
     }
 
     var loading: Bool { discoveryLoading || states.values.contains { $0.isLoading } }
