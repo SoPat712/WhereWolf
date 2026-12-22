@@ -2917,7 +2917,7 @@ private final class HistoryRulerTicks: UIView {
         if let cached = symbols[stop.id] { return cached }
         let image = UIImage(systemName: stop.symbol,
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))?
-            .withTintColor(UIColor(WifiPlace.tint(for: stop.color)), renderingMode: .alwaysOriginal)
+            .withTintColor(WifiPlace.ink(for: stop.color), renderingMode: .alwaysOriginal)
         if symbols.count >= 128 { symbols.removeAll(keepingCapacity: true) }
         symbols[stop.id] = image
         return image
@@ -3165,7 +3165,7 @@ private final class HistoryRulerTicks: UIView {
                 let x = min(max(frame.minX + 8, 8), frame.maxX - width - 22)
                 symbol(for: stop)?.draw(in: CGRect(x: x, y: frame.midY - 5.5, width: 11, height: 11))
                 (stop.title as NSString).draw(at: CGPoint(x: x + 15, y: frame.midY - cellFont.lineHeight / 2),
-                                              withAttributes: [.font: cellFont, .foregroundColor: color])
+                                              withAttributes: [.font: cellFont, .foregroundColor: WifiPlace.ink(for: stop.color)])
             } else if visible.width >= frame.width - 0.5 {
                 symbol(for: stop)?.draw(in: CGRect(x: frame.midX - 5.5, y: frame.midY - 5.5, width: 11, height: 11))
             } else if visible.width >= 15 {
@@ -3451,6 +3451,7 @@ private final class HistoryRulerTicks: UIView {
             let text: String
             let symbol: UIImage?
             let color: UIColor
+            let ink: UIColor
             let hairline: CGFloat?
             let stretch: HistoryRulerStretch?
             let capsule: Bool
@@ -3458,7 +3459,7 @@ private final class HistoryRulerTicks: UIView {
         var labels: [Label] = []
         var candidates: [HistoryRulerLabelLayout.Candidate] = []
         func add(_ text: String, at x: CGFloat, priority: HistoryRulerLabelLayout.Priority,
-                 symbol: UIImage? = nil, symbolAt symbolX: CGFloat? = nil, color: UIColor = .secondaryLabel,
+                 symbol: UIImage? = nil, symbolAt symbolX: CGFloat? = nil, color: UIColor = .secondaryLabel, ink: UIColor? = nil,
                  hairline: CGFloat? = nil, stretch: HistoryRulerStretch? = nil, capsule: Bool = false,
                  sticky: Bool = false) {
             let padding: CGFloat = capsule ? 12 : 0
@@ -3471,7 +3472,8 @@ private final class HistoryRulerTicks: UIView {
             candidates.append(.init(id: labels.count, priority: priority, frame: frame,
                 symbolFrame: symbol.map { _ in CGRect(x: symbolX ?? x, y: 0, width: capsule ? 22 : 14, height: capsule ? 18 : 16) },
                 capsule: capsule))
-            labels.append(Label(text: text, symbol: symbol, color: color, hairline: hairline, stretch: stretch, capsule: capsule))
+            labels.append(Label(text: text, symbol: symbol, color: color, ink: ink ?? color, hairline: hairline,
+                                stretch: stretch, capsule: capsule))
         }
         let markRange = mapping.weight > 0 ? range.lowerBound...min(Double(pointCount), range.upperBound + 1) : range
         func spacedMarks(_ marks: [HistoryTimeMark]) -> ArraySlice<HistoryTimeMark> {
@@ -3529,7 +3531,8 @@ private final class HistoryRulerTicks: UIView {
             let symbolWidth: CGFloat = capsules ? 22 : 14
             add(stop.label, at: start, priority: .stop, symbol: symbol(for: stop),
                 symbolAt: max(0, min(bounds.width - symbolWidth, (left + right) / 2 - symbolWidth / 2)),
-                color: UIColor(WifiPlace.tint(for: stop.color)), stretch: capsules ? stretch(stop) : nil, capsule: capsules)
+                color: UIColor(WifiPlace.tint(for: stop.color)), ink: WifiPlace.ink(for: stop.color),
+                stretch: capsules ? stretch(stop) : nil, capsule: capsules)
         }
         for gap in gaps where gap.index < pointCount {
             let center = (x(at: gap.index - 1) + x(at: gap.index)) / 2
@@ -3596,7 +3599,7 @@ private final class HistoryRulerTicks: UIView {
             }
             if !placement.symbolOnly {
                 (label.text as NSString).draw(in: frame.offsetBy(dx: 0, dy: label.capsule ? 4 : 0),
-                                              withAttributes: [.font: font, .foregroundColor: label.color])
+                                              withAttributes: [.font: font, .foregroundColor: label.ink])
             }
         }
     }

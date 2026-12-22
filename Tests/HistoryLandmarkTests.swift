@@ -3,6 +3,28 @@ import MapKit
 @testable import WhereWolf
 
 final class HistoryLandmarkTests: XCTestCase {
+    func testStopNamesStayReadableOverTheirOwnTint() {
+        func components(_ color: UIColor) -> [CGFloat] {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+            color.getRed(&red, green: &green, blue: &blue, alpha: nil)
+            return [red, green, blue]
+        }
+        func luminance(_ parts: [CGFloat]) -> CGFloat {
+            let linear = parts.map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        // The dark panel at its lightest over a map, washed with the capsule's 22% of the place's color.
+        let panel: [CGFloat] = [0.36, 0.42, 0.50]
+        let dark = UITraitCollection(userInterfaceStyle: .dark), light = UITraitCollection(userInterfaceStyle: .light)
+        for name in ["blue", "green", "orange", "red", "purple", "pink", "teal", "gray"] {
+            let tint = UIColor(WifiPlace.tint(for: name)), ink = WifiPlace.ink(for: name)
+            let fill = zip(panel, components(tint.resolvedColor(with: dark))).map { $0 * 0.78 + $1 * 0.22 }
+            let contrast = (luminance(components(ink.resolvedColor(with: dark))) + 0.05) / (luminance(fill) + 0.05)
+            XCTAssertGreaterThan(contrast, 3, name)
+            XCTAssertEqual(ink.resolvedColor(with: light), tint.resolvedColor(with: light), name)
+        }
+    }
+
     func testBlendWeightUsesTheApprovedLogSmoothstepCurve() {
         for (seconds, expected) in [(0.0, 0.0), (300, 0), (900, 0.09830489329104258),
                                     (3_600, 0.40865833517072364), (21_600, 0.8495588384125756),

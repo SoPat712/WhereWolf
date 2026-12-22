@@ -119,6 +119,22 @@ struct WifiPlace: Identifiable, Equatable {
         }
     }
 
+    // Names and symbols drawn over a wash of the same tint. On dark glass the plain tint has as little as 1.5:1 contrast with it.
+    private static let inks: [String: UIColor] = Dictionary(uniqueKeysWithValues:
+        ["blue", "green", "orange", "red", "purple", "pink", "teal", "gray"].map { name in
+            let base = UIColor(tint(for: name))
+            return (name, UIColor { traits in
+                let color = base.resolvedColor(with: traits)
+                guard traits.userInterfaceStyle == .dark else { return color }
+                var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+                color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+                return UIColor(red: red + (1 - red) * 0.8, green: green + (1 - green) * 0.8,
+                               blue: blue + (1 - blue) * 0.8, alpha: alpha)
+            })
+        })
+
+    static func ink(for color: String) -> UIColor { inks[color] ?? inks["blue"]! }
+
     static func distanceLabel(_ meters: Double) -> String {
         guard meters.isFinite else { return "–" }
         if meters < 1000 { return "\(Int(meters.rounded())) m" }
