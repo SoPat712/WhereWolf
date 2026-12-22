@@ -147,7 +147,8 @@ struct StopDetector {
         content.sound = .default
         content.categoryIdentifier = GLNotificationCategoryTripName
         content.userInfo = Self.userInfo(tripStart: tripStart, stoppedAt: location)
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil))
+        let request = UNNotificationRequest(identifier: Self.notificationID, content: content, trigger: nil)
+        GLNotificationQueue().async { UNUserNotificationCenter.current().add(request) }
     }
 
     static func userInfo(tripStart: Date, stoppedAt location: CLLocation) -> [String: Double] {
@@ -160,8 +161,10 @@ struct StopDetector {
 
     // The phone moved on or the trip ended another way, so a stale prompt cannot end a later trip early.
     private func withdrawPrompt() {
-        let center = UNUserNotificationCenter.current()
-        center.removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
-        center.removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
+        GLNotificationQueue().async {
+            let center = UNUserNotificationCenter.current()
+            center.removeDeliveredNotifications(withIdentifiers: [Self.notificationID])
+            center.removePendingNotificationRequests(withIdentifiers: [Self.notificationID])
+        }
     }
 }

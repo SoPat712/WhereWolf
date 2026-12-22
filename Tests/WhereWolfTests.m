@@ -1868,6 +1868,25 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertFalse([GLManager isValidEndpoint:@"https:"]);
     XCTAssertFalse([GLManager isValidEndpoint:@"file:///tmp/data"]);
 }
+- (void)testAutomaticSendsWaitForADestination {
+    [self queue:@{@"properties": @{}} key:@"one"];
+    [self.manager saveNewAPIEndpoint:nil andAccessToken:nil];
+    self.manager.savesToICloudDrive = NO;
+    __block NSError *answer;
+    [self.manager setValue:[@{NSUUID.UUID: [^(NSError *error) { answer = error; } copy]} mutableCopy] forKey:@"sendWaiters"];
+    // An attempt would answer the waiting Shortcut or widget.
+    [self.manager sendQueueIfTimeElapsed];
+    XCTAssertEqual([[self.manager valueForKey:@"sendWaiters"] count], 1);
+    XCTAssertEqual(self.count, 1);
+    // Send Now still explains what is missing.
+    XCTestExpectation *answered = [self expectationWithDescription:@"answered"];
+    [self.manager sendQueueNowWithTimeout:5 completion:^(NSError *error) { answer = error; [answered fulfill]; }];
+    [self waitForExpectations:@[answered] timeout:2];
+    XCTAssertEqual(answer.code, 1);
+    XCTAssertEqual(self.count, 1);
+    XCTAssertFalse(self.manager.sendInProgress);
+}
+
 - (void)testFirstAutomaticSendAndFailureDoNotClaimSuccess {
     [self queue:@{@"properties": @{}} key:@"one"];
     [self.manager saveNewAPIEndpoint:@"https://wherewolf.test/" andAccessToken:nil];

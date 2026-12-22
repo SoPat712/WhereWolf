@@ -1,6 +1,6 @@
 //
 //  GLManager.m
-//  GPSLogger
+//  WhereWolf
 //
 //  Created by Aaron Parecki on 9/17/15.
 //  Copyright © 2015 Esri. All rights reserved.
@@ -296,7 +296,7 @@ static NSArray<NSDictionary *> *GLNormalizedWifiCatalog(NSArray *catalog, NSDate
     return networks.copy;
 }
 
-static dispatch_queue_t GLNotificationQueue(void) {
+dispatch_queue_t GLNotificationQueue(void) {
     static dispatch_queue_t queue;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ queue = dispatch_queue_create("me.joshpatra.WhereWolf.notifications", DISPATCH_QUEUE_SERIAL); });
@@ -2657,6 +2657,8 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     if(!sendingEnabled) {
         return;
     }
+    // Every saved fix lands here, so a phone-only setup would otherwise attempt a send each second.
+    if(!self.hasDestination) return;
 
     if(self.sendInProgress) {
         NSLog(@"Send is already in progress");
@@ -4444,13 +4446,15 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
                                                                               content:content
                                                                               trigger:nil];
         
-        [notificationCenter addNotificationRequest:request withCompletionHandler:^(NSError * _Nullable error) {
-            if (error != nil) {
-                NSLog(@"Something went wrong: %@",error);
-            } else {
-                NSLog(@"Notification sent");
-            }
-        }];
+        dispatch_async(GLNotificationQueue(), ^{
+            [notificationCenter addNotificationRequest:request withCompletionHandler:^(NSError * _Nullable error) {
+                if (error != nil) {
+                    NSLog(@"Something went wrong: %@",error);
+                } else {
+                    NSLog(@"Notification sent");
+                }
+            }];
+        });
     }
 }
 

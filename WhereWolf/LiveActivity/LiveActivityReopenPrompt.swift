@@ -9,9 +9,32 @@ protocol LiveActivityReopenNotificationCenter {
     func removeDeliveredNotifications(withIdentifiers identifiers: [String])
 }
 
-extension UNUserNotificationCenter: LiveActivityReopenNotificationCenter {
+struct SystemReopenNotificationCenter: LiveActivityReopenNotificationCenter {
     func authorizationStatus() async -> UNAuthorizationStatus {
-        await notificationSettings().authorizationStatus
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    // Shares the queue with the removals, so a slow one cannot take back a newer request.
+    func add(_ request: UNNotificationRequest) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            GLNotificationQueue().async {
+                UNUserNotificationCenter.current().add(request) { error in
+                    if let error { continuation.resume(throwing: error) } else { continuation.resume() }
+                }
+            }
+        }
+    }
+
+    func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        GLNotificationQueue().async {
+            UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
+        }
+    }
+
+    func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
+        GLNotificationQueue().async {
+            UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
+        }
     }
 }
 
@@ -45,8 +68,8 @@ final class LiveActivityReopenPrompt {
     private var revision = 0
     private var task: Task<Void, Never>?
 
-    init(center: LiveActivityReopenNotificationCenter = UNUserNotificationCenter.current()) {
-        self.center = center
+    init(center: LiveActivityReopenNotificationCenter? = nil) {
+        self.center = center ?? SystemReopenNotificationCenter()
     }
 
     func update(_ state: State) {

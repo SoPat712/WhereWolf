@@ -1,6 +1,6 @@
 //
 //  GLManager.h
-//  GPSLogger
+//  WhereWolf
 //
 //  Created by Aaron Parecki on 9/17/15.
 //  Copyright © 2015 Esri. All rights reserved.
@@ -138,6 +138,10 @@ typedef enum {
 } GLLocationProperty;
 
 typedef void (^CaseBlock)(void);
+
+// Notification requests wait for a system service that can take half a minute to answer after a restart, longer than iOS
+// lets an app take to launch. Send every request from this serial queue, which also keeps them in order.
+dispatch_queue_t GLNotificationQueue(void);
 
 @interface GLManager : NSObject <CLLocationManagerDelegate, UNUserNotificationCenterDelegate>
 
