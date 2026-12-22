@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in WhereWolf doesn't work the way it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Issues are public. Please leave out your location history, server address and credentials, and crop maps.
+        Security problems go to SECURITY.md instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open …
+        2. Tap …
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and iOS version
+      placeholder: e.g. iPhone 17 Pro, iOS 27.2
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: WhereWolf version
+      description: At the bottom of Settings.
+    validations:
+      required: true
+  - type: dropdown
+    id: destination
+    attributes:
+      label: Destination
+      options:
+        - Dawarich
+        - Another Overland-compatible server
+        - OwnTracks (Home Assistant or similar)
+        - iCloud Drive
+        - None, on the phone only
+  - type: input
+    id: preset
+    attributes:
+      label: Usage Preset
+      description: For missing or wrong points. The top of Settings shows it.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or recordings
+      description: Optional. Crop out real locations.

@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Xcode 27 has its own runner image; macos-latest does not carry it.
+jobs:
+  checks:
+    name: Project checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 ci_scripts/check_project.py
+
+  build:
+    name: Build app and tests
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: command -v pod || brew install cocoapods
+      - run: pod install
+      # The app, its widgets, the watch app and the test bundle, unsigned: CI holds no signing secrets.
+      - run: >
+          xcodebuild build-for-testing -workspace WhereWolf.xcworkspace -scheme WhereWolf
+          -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+
+  app-store:
+    name: App Store configuration
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: command -v pod || brew install cocoapods
+      - run: pod install
+      - run: >
+          xcodebuild archive -workspace WhereWolf.xcworkspace -scheme WhereWolf -configuration Release
+          -destination 'generic/platform=iOS' -archivePath build/WhereWolf.xcarchive WHEREWOLF_APP_STORE=YES
+          CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+      - run: python3 ci_scripts/check_archive.py build/WhereWolf.xcarchive

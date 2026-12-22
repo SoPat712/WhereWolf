@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/SoPat712/WhereWolf/security/advisories/new
+    about: Please report security problems privately, not as an issue.
+  - name: User guide
+    url: https://github.com/SoPat712/WhereWolf/blob/main/docs/user-guide.md
+    about: Setup, trips, sending and what to check when points are missing.
