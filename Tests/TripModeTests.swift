@@ -335,4 +335,26 @@ final class TripLogTests: XCTestCase {
         XCTAssertEqual(merged.map(\.mode), ["car", "walk"])
         XCTAssertEqual(merged.last, saved[0])
     }
+
+    func testTripsUnderThirtySecondsAreNotListed() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func trip(_ offset: Double, lasting seconds: Double) -> TripSummary {
+            let begin = start.addingTimeInterval(offset)
+            return TripSummary(mode: "car", start: begin, end: begin.addingTimeInterval(seconds), distance: 40,
+                               topSpeed: nil, climb: nil)
+        }
+        for seconds in [1.0, 29.9] {
+            TripLog.record(mode: "car", start: start, end: start.addingTimeInterval(seconds), distance: 40, topSpeed: 3, climb: 0)
+        }
+        XCTAssertTrue(TripLog.trips.isEmpty)
+        TripLog.save([trip(100, lasting: 12)])
+        XCTAssertTrue(TripLog.trips.isEmpty)
+        TripLog.record(mode: "walk", start: start, end: start.addingTimeInterval(30), distance: 40, topSpeed: 3, climb: 0)
+        XCTAssertEqual(TripLog.trips.map(\.mode), ["walk"])
+
+        let listed = TripLog.merged([trip(0, lasting: 20), trip(200, lasting: 60)],
+                                    recorded: [trip(400, lasting: 27), trip(600, lasting: 90)])
+        XCTAssertEqual(listed.map(\.start), [start.addingTimeInterval(600), start.addingTimeInterval(200)],
+                       "Short trips saved by earlier versions are hidden too")
+    }
 }

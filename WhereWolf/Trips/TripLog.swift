@@ -11,6 +11,9 @@ struct TripSummary: Codable, Equatable, Identifiable {
     let climb: Double?
 
     var id: Date { start }
+
+    // Started and ended by accident. Its points stay in history, but it is not listed as a trip.
+    var isAccidental: Bool { end.timeIntervalSince(start) < 30 }
 }
 
 // One retained history fix that was recorded during a trip.
@@ -54,6 +57,7 @@ struct RecordedTripFix {
         guard end > start else { return }
         let trip = TripSummary(mode: mode, start: start, end: end, distance: max(0, distance),
                                topSpeed: topSpeed >= 0 ? topSpeed : nil, climb: climb >= 0 ? climb : nil)
+        guard !trip.isAccidental else { return }
         let trips = Array(([trip] + Self.trips.filter { $0.start != start }).sorted { $0.start > $1.start }.prefix(limit))
         guard let data = try? JSONEncoder().encode(trips) else { return }
         defaults.set(data, forKey: key)
@@ -103,7 +107,9 @@ struct RecordedTripFix {
     // Rebuilt trips missing from the log are saved, so they outlive the history they came from.
     static func save(_ recorded: [TripSummary]) {
         let saved = trips
-        let missing = recorded.filter { trip in !saved.contains { abs($0.start.timeIntervalSince(trip.start)) < 1 } }
+        let missing = recorded.filter { trip in
+            !trip.isAccidental && !saved.contains { abs($0.start.timeIntervalSince(trip.start)) < 1 }
+        }
         guard !missing.isEmpty else { return }
         let updated = Array((saved + missing).sorted { $0.start > $1.start }.prefix(limit))
         guard updated != saved, let data = try? JSONEncoder().encode(updated) else { return }
@@ -114,7 +120,7 @@ struct RecordedTripFix {
     // Saved summaries win; their starts keep the fractions of a second that a trip's tag drops.
     static func merged(_ saved: [TripSummary], recorded: [TripSummary]) -> [TripSummary] {
         let missing = recorded.filter { trip in !saved.contains { abs($0.start.timeIntervalSince(trip.start)) < 1 } }
-        return (saved + missing).sorted { $0.start > $1.start }
+        return (saved + missing).filter { !$0.isAccidental }.sorted { $0.start > $1.start }
     }
 
     private static let startFormatter: ISO8601DateFormatter = {

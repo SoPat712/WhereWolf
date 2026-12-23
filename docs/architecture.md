@@ -146,7 +146,8 @@ these rules exist because the obvious alternative failed.
   after its summary commits. Retained history tags every fix with its trip, so trips whose summaries never
   saved are rebuilt from those fixes on a utility read when Trip appears or a trip ends; a saved summary
   starting within a second wins, and the trip in progress is left out. Rebuilt trips whose first retained fix
-  is within two minutes of their start are saved to `TripLog`, so they outlive history expiry. Ending a trip
+  is within two minutes of their start are saved to `TripLog`, so they outlive history expiry. Trips under 30 seconds
+  are accidental starts: they are never listed or saved, and their points stay in history. Ending a trip
   holds a background task until the summary is written, since automations end trips in the background and a
   suspended app can lose queued preference writes; trip start and end call `synchronize`. Steps are asked of
   the pedometer only with Motion & Fitness access, for at most five seconds. See All, shown when more trips exist,
