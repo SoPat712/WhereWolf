@@ -654,9 +654,11 @@ these rules exist because the obvious alternative failed.
   or Clear. While it is set, the Tracker map shows `MapPhotoCard` under the credit and Legal row: 92 points on its
   longer side, shaped 3:4 to 4:3 like the photo, ending 6 points short of the replay panel. The card reopens the
   viewer and is left out of camera fits. Photos never enter history, replay points or the queue. Each read
-  publishes independently with a 15-second deadline, redacted placeholders and inline Retry; HTTP capability
-  probes replace version floors. Unsupported/empty sections hide; an empty page explains the version and
-  missing features. Cancellation settles every section; year/source changes reject late results. Prepared
+  publishes independently with a 15-second deadline and redacted placeholders. Failures share one row at the top
+  with one Retry; HTTP capability probes replace version floors. Unsupported/empty sections hide; an empty page explains the version and
+  missing features. Cancellation settles every section and shows as
+  loading, never as an error; pull to refresh runs in its own task, since SwiftUI cancels the gesture's when the
+  page redraws. Year/source changes reject late results. Prepared
   presentation snapshots reach SwiftUI: visits, photo grouping, place totals, country rows and highlights
   prepare on one coalescing utility worker. Merge endpoint responses into the latest raw source before
   suspending; source revisions and load generations reject intermediate and old-year preparations. View

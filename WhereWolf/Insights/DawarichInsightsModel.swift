@@ -37,6 +37,8 @@ enum DawarichInsightsSection: String, CaseIterable {
 enum DawarichInsightsLoadState: Equatable {
     case idle, loading, loaded, empty, unsupported(Int), failed(DawarichInsightsFailure)
     var isLoading: Bool { self == .idle || self == .loading }
+    // An interrupted read runs again when the page next appears, so it looks unfinished rather than broken.
+    var isPending: Bool { isLoading || self == .failed(.cancelled) }
     var failure: DawarichInsightsFailure? {
         if case .failed(let failure) = self { return failure }
         return nil
@@ -121,7 +123,30 @@ final class DawarichInsightsModel {
     var loading: Bool { discoveryLoading || states.values.contains { $0.isLoading } }
     func state(for section: DawarichInsightsSection) -> DawarichInsightsLoadState { states[section] ?? .idle }
     var showEmptyState: Bool {
-        attempted && !states.values.contains { $0.isLoading } && snapshot.sections.isEmpty
+        attempted && !states.values.contains { $0.isPending } && snapshot.sections.isEmpty
+    }
+
+    struct FailureSummary: Equatable {
+        let title: String
+        let message: String
+    }
+
+    private var failedSections: [DawarichInsightsSection] {
+        DawarichInsightsSection.allCases.filter { state(for: $0).failure != nil && !state(for: $0).isPending }
+    }
+
+    // An unreachable server fails every read at once, so failures share one row.
+    var failureSummary: FailureSummary? {
+        let failed = failedSections
+        guard let first = failed.first else { return nil }
+        let messages = Set(failed.map { state(for: $0).failure!.message })
+        let reason = messages.count == 1 ? messages.first! : "Some requests to your server failed."
+        if failed.count == 1 { return FailureSummary(title: "\(first.title) couldn’t load", message: reason) }
+        if failed.count == DawarichInsightsSection.allCases.count {
+            return FailureSummary(title: "Insights couldn’t refresh", message: reason)
+        }
+        return FailureSummary(title: "Some insights couldn’t load",
+                              message: reason + " Affected: " + failed.map { $0.title.lowercased() }.joined(separator: ", ") + ".")
     }
 
     var emptyMessage: String {
@@ -249,6 +274,17 @@ final class DawarichInsightsModel {
             if discover {
                 group.addTask { await self.discoverYears(client: client, force: force, token: token) }
             }
+        }
+    }
+
+    // SwiftUI cancels a pull to refresh when the page redraws under it, which the first result does.
+    func refresh(connection: DawarichInsightsConnection?) async {
+        await Task { await self.load(connection: connection, force: true) }.value
+    }
+
+    func retryFailed() async {
+        await withTaskGroup(of: Void.self) { group in
+            for section in failedSections { group.addTask { await self.retry(section) } }
         }
     }
 

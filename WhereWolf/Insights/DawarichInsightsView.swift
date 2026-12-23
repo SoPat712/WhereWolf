@@ -31,6 +31,7 @@ struct DawarichInsightsView: View {
                         emptyState
                     } else {
                         periodRow
+                        failureRow
                         totalsSection.id("totals")
                         activitySection.id("activity")
                         monthsSection.id("months")
@@ -66,7 +67,7 @@ struct DawarichInsightsView: View {
         }
         .dynamicTypeSize(model.preview ? (Self.previewTextSize ?? dynamicTypeSize) : dynamicTypeSize)
         .accessibilityIdentifier("wherewolf.insights")
-        .refreshable { await model.load(connection: connection, force: true) }
+        .refreshable { await model.refresh(connection: connection) }
         .task(id: active ? connection?.id ?? (model.preview ? "preview" : "") : "inactive") {
             guard active else { return }
             await model.load(connection: connection)
@@ -171,15 +172,13 @@ struct DawarichInsightsView: View {
                 card.accessibilityIdentifier("wherewolf.insights.hero")
             }
             statRow(Self.tiles(snapshot))
-        } else if model.state(for: .overview).isLoading {
+        } else if model.state(for: .overview).isPending {
             Group {
                 InsightsDistanceCard(value: "12,450", unit: "km", change: "+24%", positive: true, line: "Loading your year in motion.")
                 statRow(Self.placeholderTiles)
             }
             .modifier(InsightsLoading(section: .overview))
         }
-        failureRow(.overview)
-        failureRow(.details)
     }
 
     private var totalsLine: String {
@@ -235,7 +234,7 @@ struct DawarichInsightsView: View {
             InsightsActivityCard(activity: activity, heat: model.snapshot.overview?.activityHeatmap,
                                  selection: $selectedDay, onNavigate: onNavigate)
                 .accessibilityIdentifier("wherewolf.insights.activity")
-        } else if model.state(for: .overview).isLoading {
+        } else if model.state(for: .overview).isPending {
             InsightsActivityCard(activity: Self.placeholderActivity, heat: nil, selection: .constant(nil), onNavigate: { _ in })
                 .modifier(InsightsLoading(section: .overview))
         }
@@ -251,7 +250,7 @@ struct DawarichInsightsView: View {
                 InsightsMonthGrid(months: months, onNavigate: onNavigate)
             }
             .accessibilityIdentifier("wherewolf.insights.months")
-        } else if model.state(for: .overview).isLoading {
+        } else if model.state(for: .overview).isPending {
             InsightsCard {
                 InsightsCardHeader(title: "Months")
                 InsightsMonthGrid(months: Self.placeholderMonths(year: model.year), onNavigate: { _ in })
@@ -264,7 +263,7 @@ struct DawarichInsightsView: View {
 
     @ViewBuilder private var countriesSection: some View {
         let rows = model.snapshot.countryRows
-        let loading = [DawarichInsightsSection.countries, .residency, .cities].contains { model.state(for: $0).isLoading }
+        let loading = [DawarichInsightsSection.countries, .residency, .cities].contains { model.state(for: $0).isPending }
         if !rows.isEmpty {
             InsightsCard {
                 InsightsCardHeader(title: "Countries", detail: rows.count > 4 || model.snapshot.sections.contains("cities") ? .countries : nil)
@@ -283,11 +282,8 @@ struct DawarichInsightsView: View {
                     ForEach(Self.placeholderCountries) { countryRow($0, max: 184) }
                 }
             }
-            .modifier(InsightsLoading(section: [DawarichInsightsSection.countries, .residency, .cities].first { model.state(for: $0).isLoading } ?? .countries))
+            .modifier(InsightsLoading(section: [DawarichInsightsSection.countries, .residency, .cities].first { model.state(for: $0).isPending } ?? .countries))
         }
-        failureRow(.countries)
-        failureRow(.residency)
-        failureRow(.cities)
     }
 
     @ViewBuilder private func countryRow(_ row: DawarichInsights.CountryRow, max: Int) -> some View {
@@ -307,7 +303,7 @@ struct DawarichInsightsView: View {
 
     @ViewBuilder private var placesSection: some View {
         let places = model.snapshot.topPlaces
-        let loading = model.state(for: .places).isLoading || model.state(for: .visits).isLoading
+        let loading = model.state(for: .places).isPending || model.state(for: .visits).isPending
         if !places.isEmpty {
             InsightsCard {
                 InsightsCardHeader(title: "Places", detail: .places)
@@ -327,10 +323,8 @@ struct DawarichInsightsView: View {
                     }
                 }
             }
-            .modifier(InsightsLoading(section: model.state(for: .places).isLoading ? .places : .visits))
+            .modifier(InsightsLoading(section: model.state(for: .places).isPending ? .places : .visits))
         }
-        failureRow(.places)
-        failureRow(.visits)
     }
 
     @ViewBuilder private func placeRow(_ place: DawarichInsights.TopPlace, rank: Int) -> some View {
@@ -349,7 +343,7 @@ struct DawarichInsightsView: View {
 
     @ViewBuilder private var highlightsSection: some View {
         let highlights = model.snapshot.highlights
-        let loading = model.state(for: .overview).isLoading || model.state(for: .visits).isLoading
+        let loading = model.state(for: .overview).isPending || model.state(for: .visits).isPending
         if !highlights.isEmpty {
             InsightsCard {
                 InsightsCardHeader(title: "Highlights")
@@ -392,14 +386,13 @@ struct DawarichInsightsView: View {
                 }
                 Text(photoFooter(photos)).font(.caption).foregroundStyle(.secondary)
             }
-        } else if model.state(for: .photos).isLoading {
+        } else if model.state(for: .photos).isPending {
             InsightsCard {
                 InsightsCardHeader(title: "Photos")
                 InsightsPhotoGrid(photos: [], placeholders: 3, model: model, onOpen: { _ in })
             }
             .modifier(InsightsLoading(section: .photos))
         }
-        failureRow(.photos)
     }
 
     private func photoFooter(_ photos: [DawarichInsights.Photo]) -> String {
@@ -420,11 +413,10 @@ struct DawarichInsightsView: View {
                                    detail: digestDetail(digest))
             }
             .buttonStyle(.plain).accessibilityIdentifier("wherewolf.insights.digest")
-        } else if model.state(for: .digest).isLoading {
+        } else if model.state(for: .digest).isPending {
             InsightsDigestCard(year: model.year, line: "A look back at the places and journeys that shaped your year.", detail: "")
                 .modifier(InsightsLoading(section: .digest))
         }
-        failureRow(.digest)
     }
 
     private func digestDetail(_ digest: DawarichInsights.Digest) -> String {
@@ -449,37 +441,34 @@ struct DawarichInsightsView: View {
                 }
             }
             .accessibilityIdentifier("wherewolf.insights.years")
-        } else if model.state(for: .stats).isLoading {
+        } else if model.state(for: .stats).isPending {
             InsightsCard {
                 InsightsCardHeader(title: "Every year")
                 InsightsYearBars(years: Self.placeholderYears(year: model.year), selected: model.year, available: []) { _ in }
             }
             .modifier(InsightsLoading(section: .stats))
         }
-        failureRow(.stats)
     }
 
     // MARK: - Failures and placeholders
 
-    @ViewBuilder private func failureRow(_ section: DawarichInsightsSection) -> some View {
-        if let failure = model.state(for: section).failure {
+    @ViewBuilder private var failureRow: some View {
+        if let failure = model.failureSummary {
             HStack(alignment: .center, spacing: 12) {
                 Image(systemName: "exclamationmark.circle.fill").foregroundStyle(InsightsPalette.amber)
                     .font(.title3).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(section.title) couldn’t load").font(.subheadline.weight(.medium))
+                    Text(failure.title).font(.subheadline.weight(.medium))
                     Text(failure.message).font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Button("Retry") { Task { await model.retry(section) } }
+                Button("Retry") { Task { await model.retryFailed() } }
                     .font(.subheadline.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
-                    .disabled(model.state(for: section).isLoading)
-                    .accessibilityLabel("Retry \(section.title)")
             }
             .padding(.horizontal, 14).padding(.vertical, 12)
             .background(InsightsPalette.card, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .accessibilityIdentifier("wherewolf.insights.error.\(section.rawValue)")
+            .accessibilityIdentifier("wherewolf.insights.error")
         }
     }
 

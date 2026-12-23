@@ -472,10 +472,46 @@ final class DawarichInsightsTests: XCTestCase {
         for section in DawarichInsightsSection.allCases {
             XCTAssertEqual(model.state(for: section), .failed(.cancelled))
         }
+        XCTAssertNil(model.failureSummary, "An interruption is not an error")
+        XCTAssertFalse(model.showEmptyState)
         InsightsTestProtocol.handler = { $0.respond(status: 404) }
         await model.load(connection: connection())
         XCTAssertFalse(model.loading)
         XCTAssertEqual(model.state(for: .overview), .unsupported(404))
+    }
+
+    @MainActor func testRefreshFinishesWhenItsGestureIsCancelled() async {
+        let client = client()
+        let model = DawarichInsightsModel(initialYear: 2025, clientFactory: { _ in client })
+        let started = expectation(description: "First GET")
+        let count = InsightsRequestCounter()
+        InsightsTestProtocol.handler = { mock in
+            if count.increment() == 1 { started.fulfill() }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { mock.respond(status: 404) }
+        }
+        let gesture = Task { await model.refresh(connection: connection()) }
+        await fulfillment(of: [started], timeout: 2)
+        gesture.cancel()
+        await gesture.value
+        for section in DawarichInsightsSection.allCases {
+            XCTAssertEqual(model.state(for: section), .unsupported(404))
+        }
+    }
+
+    @MainActor func testFailuresShareOneSummaryAndRetryTogether() async {
+        let client = client()
+        InsightsTestProtocol.handler = { $0.respond(status: 500) }
+        let model = DawarichInsightsModel(initialYear: 2025, clientFactory: { _ in client })
+        await model.load(connection: connection())
+        XCTAssertEqual(model.failureSummary, .init(title: "Insights couldn’t refresh", message: "Your server returned HTTP 500."))
+        InsightsTestProtocol.handler = { mock in
+            mock.respond(status: mock.request.url?.path.hasSuffix("/countries/visited") == true ? 500 : 404)
+        }
+        await model.retryFailed()
+        XCTAssertEqual(model.failureSummary, .init(title: "Countries couldn’t load", message: "Your server returned HTTP 500."))
+        InsightsTestProtocol.handler = { $0.respond(status: 404) }
+        await model.retryFailed()
+        XCTAssertNil(model.failureSummary)
     }
 
     @MainActor func testUnsupportedServerShowsOneInformativeEmptyState() async {
