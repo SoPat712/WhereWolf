@@ -1102,6 +1102,75 @@ final class MapChromeTests: XCTestCase {
     }
 }
 
+@MainActor
+final class MapReleaseTests: XCTestCase {
+    func testReleasedMapIsFreedAndReturnsWithItsCamera() async throws {
+        let center = CLLocationCoordinate2D(latitude: 45.5, longitude: -122.6)
+        try await check(position: .camera(MapCamera(centerCoordinate: center, distance: 3_000)), center: center)
+    }
+
+    // Following has no saved camera of its own; a new map would otherwise start at the launch zoom.
+    func testReleasedMapKeepsZoomAndRotationWhileFollowing() async throws {
+        try await check(position: .userLocation(fallback: .automatic),
+                        center: CLLocationCoordinate2D(latitude: 45.5, longitude: -122.6))
+    }
+
+    private func check(position: MapCameraPosition, center: CLLocationCoordinate2D) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        func root(_ type: MKMapType) -> AnyView {
+            AnyView(NativeMapSurface(position: position, mapType: type, coordinates: [], replayPosition: 0,
+                                     selectedTitle: "Recorded point", scenePhase: .active, pageActive: true,
+                                     onCameraChange: { _, _ in }, onInteraction: {}, previewOffline: true))
+        }
+        let host = FullScreenMapHost(rootView: root(.standard))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previous?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        try await settle { host.currentMap() != nil }
+        weak var released: MKMapView?
+        let distance = 5_200.0, heading = position.followsUserLocation ? 40.0 : 0
+        do {
+            let map = try XCTUnwrap(host.currentMap())
+            released = map
+            if position.followsUserLocation {
+                map.setCamera(MKMapCamera(lookingAtCenter: center, fromDistance: distance, pitch: 0, heading: heading),
+                              animated: false)
+            }
+        }
+        let shown = try XCTUnwrap(released?.camera.centerCoordinateDistance)
+        let shownCenter = try XCTUnwrap(released?.camera.centerCoordinate)
+
+        host.releaseMap()
+        host.releaseMap()
+        try await settle { released == nil }
+        XCTAssertNil(released)
+        host.rootView = root(.mutedStandard)
+        XCTAssertNil(host.currentMap(), "An update in the background must not build a map")
+
+        NotificationCenter.default.post(name: UIScene.willEnterForegroundNotification, object: scene)
+        XCTAssertNil(host.currentMap(), "MapKit never draws a map built before the app enters the foreground")
+        NotificationCenter.default.post(name: UIScene.didActivateNotification, object: scene)
+        try await settle { host.currentMap() != nil }
+        let map = try XCTUnwrap(host.currentMap())
+        XCTAssertEqual(map.mapType, .mutedStandard)
+        XCTAssertEqual(map.camera.centerCoordinateDistance, shown, accuracy: shown * 0.01)
+        XCTAssertEqual(map.camera.centerCoordinate.latitude, shownCenter.latitude, accuracy: 0.0005)
+        XCTAssertEqual(map.camera.centerCoordinate.longitude, shownCenter.longitude, accuracy: 0.0005)
+        XCTAssertEqual(map.camera.heading, heading, accuracy: 0.5)
+        XCTAssertNil(NativeMapSurface.resume)
+    }
+
+    private func settle(_ ready: () -> Bool) async throws {
+        for _ in 0..<60 where !ready() { try await Task.sleep(for: .milliseconds(50)) }
+    }
+}
+
 private final class FixedUserLocation: MKUserLocation {
     private let fix: CLLocation
     override var location: CLLocation? { fix }

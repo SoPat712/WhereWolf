@@ -867,7 +867,14 @@ these rules exist because the obvious alternative failed.
   position assignments to the current presentation. Keep the chosen zoom
   and heading. Stop presentation links when settled, hidden or offscreen. An inactive
   scene is still on screen, as when sliding up to the app switcher, so the map keeps its
-  location dot, route and markers until the scene enters the background. Raw
+  location dot, route and markers until the scene enters the background. Ten seconds
+  later `FullScreenMapHost` lets the whole map go: MapKit holds hundreds of megabytes of
+  tiles and labels while its view exists, and tracking keeps the app running for hours.
+  SwiftUI skips updates in the background, so only removing the hosting controller frees
+  the view. The map is rebuilt from the latest root view on the application's
+  foreground notification (built on the scene's earlier one, it never draws tiles),
+  taking the released map's camera and Live zoom through `NativeMapSurface.resume`
+  and continuing to follow without a flight. Raw
   locations, recorded history and tracking settings do not use these display values.
   Keep MapKit's native credit and working Legal link at the top left, just under
   the clock on phones with a tall status area. Keep the

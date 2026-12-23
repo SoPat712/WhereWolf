@@ -676,20 +676,37 @@ struct DrawerTabStrip: View {
 
 final class FullScreenMapHost: UIViewController {
     var onUserLocation: ((CLLocation?) -> Void)?
-    private let host: UIHostingController<AnyView>
+    // Long enough that a quick look at another app keeps the map as it is.
+    static let releaseDelay: TimeInterval = 10
+
+    private var host: UIHostingController<AnyView>?
+    private var releasedRoot: AnyView?
+    private var releaseTimer: DispatchWorkItem?
+    private var releaseTask = UIBackgroundTaskIdentifier.invalid
     private weak var observedMap: MKMapView?
     private var locationObservation: NSKeyValueObservation?
     private var drawerTop: CGFloat?
     private var closedDrawerTop: CGFloat?
 
     var rootView: AnyView {
-        get { host.rootView }
-        set { host.rootView = newValue }
+        get { host?.rootView ?? releasedRoot ?? AnyView(EmptyView()) }
+        set {
+            if let host { host.rootView = newValue } else { releasedRoot = newValue }
+        }
     }
 
     init(rootView: AnyView) {
         host = UIHostingController(rootView: rootView)
         super.init(nibName: nil, bundle: nil)
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(sceneEnteredBackground(_:)),
+                           name: UIScene.didEnterBackgroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(sceneWillEnterForeground(_:)),
+                           name: UIScene.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(appWillEnterForeground),
+                           name: UIApplication.willEnterForegroundNotification, object: nil)
+        center.addObserver(self, selector: #selector(sceneActivated(_:)),
+                           name: UIScene.didActivateNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -703,6 +720,10 @@ final class FullScreenMapHost: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        if let host { attach(host) }
+    }
+
+    private func attach(_ host: UIHostingController<AnyView>) {
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host.view)
@@ -713,6 +734,78 @@ final class FullScreenMapHost: UIViewController {
             host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         host.didMove(toParent: self)
+    }
+
+    // MapKit keeps hundreds of megabytes of tiles and labels for as long as its view exists, and tracking
+    // keeps the app running, so the map is let go in the background. SwiftUI skips updates there; only
+    // removing the whole host frees the view.
+    @objc private func sceneEnteredBackground(_ notification: Notification) {
+        guard isOwnScene(notification), host != nil, releaseTimer == nil else { return }
+        releaseTask = UIApplication.shared.beginBackgroundTask(withName: "Release map") { [weak self] in
+            self?.cancelRelease()
+        }
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.view.window?.windowScene?.activationState == .background { self.releaseMap() }
+            self.cancelRelease()
+        }
+        releaseTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.releaseDelay, execute: timer)
+    }
+
+    @objc private func sceneWillEnterForeground(_ notification: Notification) {
+        if isOwnScene(notification) { cancelRelease() }
+    }
+
+    // The scene's own notification comes first, while MapKit still counts the app as in the background: a map
+    // built then never draws its tiles.
+    @objc private func appWillEnterForeground() {
+        cancelRelease()
+        restoreMap()
+    }
+
+    // A second scene can come forward without the app leaving the foreground.
+    @objc private func sceneActivated(_ notification: Notification) {
+        guard isOwnScene(notification) else { return }
+        cancelRelease()
+        restoreMap()
+    }
+
+    private func isOwnScene(_ notification: Notification) -> Bool {
+        guard let scene = notification.object as? UIWindowScene else { return false }
+        return scene === viewIfLoaded?.window?.windowScene
+    }
+
+    private func cancelRelease() {
+        releaseTimer?.cancel()
+        releaseTimer = nil
+        guard releaseTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(releaseTask)
+        releaseTask = .invalid
+    }
+
+    func releaseMap() {
+        guard let host else { return }
+        NativeMapSurface.resume = currentMap().flatMap(NativeMapSurface.resumeState)
+        releasedRoot = host.rootView
+        locationObservation = nil
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
+        self.host = nil
+        ReplayOverviewFit.releaseProjection()
+        CATransaction.flush()
+        FieldLog.event("map", ["state": "released"])
+    }
+
+    func restoreMap() {
+        guard host == nil, let root = releasedRoot else { return }
+        releasedRoot = nil
+        let host = UIHostingController(rootView: root)
+        self.host = host
+        attach(host)
+        view.layoutIfNeeded()
+        FieldLog.event("map", ["state": "restored"])
     }
 
     override func viewDidLayoutSubviews() {

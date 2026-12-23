@@ -540,6 +540,21 @@ struct NativeMapSurface: UIViewRepresentable {
                                  statusHeight: (map.delegate as? Coordinator)?.parent.replayStatusHeight ?? 0)
     }
 
+    // What a rebuilt map takes over from the one released in the background.
+    struct Resume {
+        let bounds: CGRect
+        let camera: MKMapCamera
+        fileprivate let replayLiveDistance: CLLocationDistance?
+        fileprivate let liveRulerBaseDistance: CLLocationDistance?
+    }
+
+    @MainActor static var resume: Resume?
+
+    @MainActor static func resumeState(of map: MKMapView) -> Resume? {
+        guard let coordinator = map.delegate as? Coordinator, map.bounds.width > 0, map.bounds.height > 0 else { return nil }
+        return coordinator.resumeState(on: map)
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
     }
@@ -549,7 +564,9 @@ struct NativeMapSurface: UIViewRepresentable {
     }
 
     @MainActor func makeMap(coordinator: Coordinator) -> MKMapView {
-        let map = AttributionMapView(frame: .zero)
+        let resume = Self.resume
+        Self.resume = nil
+        let map = AttributionMapView(frame: resume?.bounds ?? .zero)
         map.delegate = coordinator
         map.showsUserLocation = !previewOffline && sceneVisible && pageActive && !replayActive && replayRoute == nil
             && GLManagerBridge.shared.hasLocationAccess
@@ -579,6 +596,7 @@ struct NativeMapSurface: UIViewRepresentable {
             guard let map else { return }
             coordinator?.alignMarkers(on: map)
         }
+        if let resume { coordinator.resume(resume, on: map) }
         coordinator.update(self, animated: false)
         DispatchQueue.main.async { [weak coordinator, weak map] in
             guard let map else { return }
@@ -846,6 +864,20 @@ struct NativeMapSurface: UIViewRepresentable {
                 guard let self, let map = self.map else { return }
                 self.alignMarkers(on: map)
             }
+        }
+
+        func resumeState(on map: MKMapView) -> Resume {
+            Resume(bounds: map.bounds, camera: map.camera.copy() as! MKMapCamera,
+                   replayLiveDistance: replayLiveDistance, liveRulerBaseDistance: liveRulerBaseDistance)
+        }
+
+        func resume(_ state: Resume, on map: MKMapView) {
+            replayLiveDistance = state.replayLiveDistance
+            liveRulerBaseDistance = state.liveRulerBaseDistance
+            hasInitialCamera = true
+            // Following continues at the next fix, without the flight that starts following.
+            if !parent.replayActive, parent.position.followsUserLocation { request = .follow }
+            map.setCamera(state.camera, animated: false)
         }
 
         func update(_ parent: NativeMapSurface, animated: Bool) {

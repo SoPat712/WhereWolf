@@ -57,6 +57,8 @@ enum ReplayOverviewFit {
     static let minimumSpan: CLLocationDistance = 150
     @MainActor private static var projectionMap: MKMapView?
 
+    @MainActor static func releaseProjection() { projectionMap = nil }
+
     @MainActor static func camera(for coordinates: [CLLocationCoordinate2D], on map: MKMapView,
                                   clearRect: CGRect) -> MapCamera? {
         guard !coordinates.isEmpty, clearRect.width > 1, clearRect.height > 1,
