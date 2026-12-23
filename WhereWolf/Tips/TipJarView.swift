@@ -47,7 +47,7 @@ struct TipJarView: View {
     }
 
     private var explanation: some View {
-        Text("I built WhereWolf from the open source app Overland and keep improving it. If it's useful to you, a tip helps me keep working on it.")
+        Text("WhereWolf is based on [Overland](https://github.com/aaronpk/Overland-iOS), the open source app by Aaron Parecki (aaronpk). I keep building on it. If it's useful to you, a tip helps me keep working on it.")
             .font(.body)
             .fixedSize(horizontal: false, vertical: true)
             .drawerCard()
