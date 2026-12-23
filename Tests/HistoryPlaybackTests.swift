@@ -861,7 +861,7 @@ final class HistoryPlaybackTests: XCTestCase {
                              latitude: 45, longitude: -122)
         }
         let model = HistoryPlaybackModel(pointLoader: { _, completion in completion(points) },
-            payloadLoader: { _, completion in completion([:]) }, clock: { clock })
+            payloadLoader: { _, completion in completion([:]) }, retentionDuration: { 86_400 }, clock: { clock })
         model.setRulerStep(5)
         model.setConsumerActive(true)
         model.setRulerStep(50)
