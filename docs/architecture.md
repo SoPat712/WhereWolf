@@ -455,10 +455,7 @@ these rules exist because the obvious alternative failed.
   Shared glass helpers, drawer header/card styles, and
   settings icons live in `GlassStyle.swift`. `TipJarView` presents SoPat712's five existing
   one-time in-app tips through StoreKit 2 (the monthly and yearly ones are retired; their renewals still
-  finish), with a bottom recipient selector. The app is iPhone-only. Aaronpk's
-  one-time donation links appear only for the US App Store storefront; other
-  storefronts show his credit and GitHub link. `TipDonation` validates amounts
-  and builds the three payment URLs. The app has no main storyboard; the launch
+  finish). There are no payment links outside the App Store. The app is iPhone-only. It has no main storyboard; the launch
   storyboard remains.
 - **Settings** is a native Form root: Setup Guide; Tracking (on/off, Usage Preset, Restore Recommended
   Settings); Destination (`EndpointView`: Save Locations To, iCloud file organization, server fields, Dawarich recognition,

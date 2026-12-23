@@ -72,8 +72,7 @@
 		A07700000000000000000002 /* HistoryPlaybackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A07700000000000000000001 /* HistoryPlaybackView.swift */; };
 		A0990000000000000000000B /* TipJarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09900000000000000000001 /* TipJarView.swift */; };
 		A0990000000000000000000C /* TipStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09900000000000000000002 /* TipStore.swift */; };
-		A0990000000000000000000D /* TipDonation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09900000000000000000003 /* TipDonation.swift */; };
-		A09900000000000000000020 /* TipDonationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09900000000000000000021 /* TipDonationTests.swift */; };
+		A09900000000000000000020 /* TipProductTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09900000000000000000021 /* TipProductTests.swift */; };
 		A0BB00000000000000000002 /* NativeMapSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BB00000000000000000001 /* NativeMapSurface.swift */; };
 		A0BC00000000000000000002 /* ReplayRouteRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BC00000000000000000001 /* ReplayRouteRenderer.swift */; };
 		A0BC00000000000000000012 /* ReplayRouteRendererTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0BC00000000000000000011 /* ReplayRouteRendererTests.swift */; };
@@ -357,8 +356,7 @@
 		A07700000000000000000001 /* HistoryPlaybackView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryPlaybackView.swift; sourceTree = "<group>"; };
 		A09900000000000000000001 /* TipJarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipJarView.swift; sourceTree = "<group>"; };
 		A09900000000000000000002 /* TipStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipStore.swift; sourceTree = "<group>"; };
-		A09900000000000000000003 /* TipDonation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipDonation.swift; sourceTree = "<group>"; };
-		A09900000000000000000021 /* TipDonationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipDonationTests.swift; sourceTree = "<group>"; };
+		A09900000000000000000021 /* TipProductTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TipProductTests.swift; sourceTree = "<group>"; };
 		A0BB00000000000000000001 /* NativeMapSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeMapSurface.swift; sourceTree = "<group>"; };
 		A0BC00000000000000000001 /* ReplayRouteRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRouteRenderer.swift; sourceTree = "<group>"; };
 		A0BC00000000000000000011 /* ReplayRouteRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayRouteRendererTests.swift; sourceTree = "<group>"; };
@@ -741,7 +739,7 @@
 				D0DA0000000000000000000D /* ServerQRReviewTests.swift */,
 				C0F00000000000000000010E /* SettingsBackupTests.swift */,
 				A0DD00000000000000000001 /* SettingsReliabilityTests.swift */,
-				A09900000000000000000021 /* TipDonationTests.swift */,
+				A09900000000000000000021 /* TipProductTests.swift */,
 				C0DA10000000000000000031 /* TodayWidgetTests.swift */,
 				A13B00000000000000000003 /* TrackingActivityHandoffPolicyTests.swift */,
 				A13D0000000000000000000C /* TripActivityMapAtlasTests.swift */,
@@ -998,7 +996,6 @@
 			isa = PBXGroup;
 			children = (
 				0FABDE3B2B34F642003ACD20 /* Tips.storekit */,
-				A09900000000000000000003 /* TipDonation.swift */,
 				A09900000000000000000001 /* TipJarView.swift */,
 				A09900000000000000000002 /* TipStore.swift */,
 			);
@@ -1306,7 +1303,6 @@
 				0FCAFE00F00D0000000000F8 /* SteppedSlider.swift in Sources */,
 				0FCAFE00F00D0000000000F7 /* TripSettingsView.swift in Sources */,
 				0FCAFE00F00D0000000000F9 /* GlassStyle.swift in Sources */,
-				A0990000000000000000000D /* TipDonation.swift in Sources */,
 				A0990000000000000000000C /* TipStore.swift in Sources */,
 				A0990000000000000000000B /* TipJarView.swift in Sources */,
 				0FAC1FEE2B25FBB50007F3B1 /* SceneDelegate.m in Sources */,
@@ -1369,7 +1365,7 @@
 				D0F400000000000000000002 /* LiveHeadingBeamTests.swift in Sources */,
 				C0A100000000000000000009 /* LocationEngineRecoveryTests.swift in Sources */,
 				C0A10000000000000000000B /* UploadSchedulerTests.swift in Sources */,
-				A09900000000000000000020 /* TipDonationTests.swift in Sources */,
+				A09900000000000000000020 /* TipProductTests.swift in Sources */,
 				B08800000000000000000041 /* BackgroundRuntimeTests.swift in Sources */,
 				B08800000000000000000053 /* LiveActivityAudioPolicyTests.swift in Sources */,
 				B08800000000000000000057 /* LiveActivityReopenPromptTests.swift in Sources */,

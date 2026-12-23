@@ -6,7 +6,7 @@ permalink: /privacy/
 
 # WhereWolf Privacy Policy
 
-Effective December 22, 2026
+Effective December 23, 2026
 
 WhereWolf is developed by [SoPat712](https://github.com/SoPat712) (“the developer”).
 This policy describes the WhereWolf iOS app and its companion watch app.
@@ -255,10 +255,6 @@ and the [Apple Privacy Policy](https://www.apple.com/legal/privacy/).
 Tips to support WhereWolf are processed by Apple through in-app purchases. WhereWolf
 checks products and purchase results using StoreKit;
 the developer does not receive your payment card or bank details through the app.
-In the US App Store storefront, the app also offers optional links to tip
-Overland's creator, Aaron Parecki, through Cash App, PayPal, or Venmo. These
-open external services, whose own privacy practices apply. The Venmo link
-requests a public payment.
 
 Opening support, source-code, privacy, or other web links contacts the relevant
 website. These support pages are hosted by GitHub Pages, which is covered by
