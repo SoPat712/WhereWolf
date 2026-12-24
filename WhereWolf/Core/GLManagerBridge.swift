@@ -890,9 +890,8 @@ final class GLManagerBridge {
             GLManager.shared().pausesAutomatically = newValue
             if newValue {
                 GLManager.shared().stopsAutomaticallyRadius = -1
-            } else {
-                GLManager.shared().resumesAfterDistance = -1
             }
+            clearUnusedResumeDistance()
             refresh()
         }
     }
@@ -966,7 +965,7 @@ final class GLManagerBridge {
             GLManager.shared().stopsAutomaticallyRadius = radius
             if radius > 0 {
                 GLManager.shared().pausesAutomatically = false
-                GLManager.shared().resumesAfterDistance = -1
+                clearUnusedResumeDistance()
             }
             refresh()
         }
@@ -1158,6 +1157,12 @@ final class GLManagerBridge {
         }
     }
 
+    // Tracking and trips share Resume After Moving, so turning one's pausing off keeps it while the other pauses.
+    private func clearUnusedResumeDistance() {
+        let manager: GLManager = GLManager.shared()
+        if !manager.pausesAutomatically && !manager.pausesAutomaticallyDuringTrip { manager.resumesAfterDistance = -1 }
+    }
+
     var tripPausesAutomatically: Bool {
         get {
             _ = tick
@@ -1165,9 +1170,7 @@ final class GLManagerBridge {
         }
         set {
             GLManager.shared().pausesAutomaticallyDuringTrip = newValue
-            if !newValue {
-                GLManager.shared().resumesAfterDistance = -1
-            }
+            clearUnusedResumeDistance()
             refresh()
         }
     }

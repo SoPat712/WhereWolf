@@ -242,6 +242,102 @@ final class SettingsBackupTests: XCTestCase {
         XCTAssertTrue(result.changes.isEmpty)
         XCTAssertEqual(Set(result.values.keys), SettingsSchema.keys)
     }
+    @MainActor private func withRestoredPreferences(_ body: (GLManagerBridge) throws -> Void) rethrows {
+        let defaults = UserDefaults.standard, domain = Bundle.main.bundleIdentifier!
+        let saved = defaults.persistentDomain(forName: domain) ?? [:]
+        defaults.removeObject(forKey: GLTripStartTimeDefaultsName)
+        defer { defaults.setPersistentDomain(saved, forName: domain); GLManagerBridge.shared.refresh() }
+        try body(GLManagerBridge.shared)
+    }
+
+    @MainActor func testEverySettingsSwitchSavesItsOwnValueAndNothingElse() throws {
+        typealias Switch = (key: String, path: ReferenceWritableKeyPath<GLManagerBridge, Bool>)
+        let switches: [Switch] = [
+            ("liveActivity", \.liveActivityEnabled), ("tripLiveActivityEnabled", \.tripLiveActivityEnabled),
+            ("tripMapOnLockScreen", \.tripMapOnLockScreen), ("hideWhileAudioPlays", \.hideLiveActivityWhileAudioPlays),
+            ("hideTripWhileAudioPlays", \.hideTripActivityWhileAudioPlays), ("askToReopenAfterAudio", \.askToReopenAfterAudio),
+            // Notifications and Ask to End Trip When Stopped ask iOS for permission, so this test leaves them alone.
+            ("lockScreenCard", \.liveActivityLockScreenCard), ("problemNotificationsOnly", \.problemNotificationsOnly),
+            ("visitTrackingEnabled", \.visitTracking), ("discardPointsWithoutGPS", \.discardWithoutGPS),
+            ("discardPointsWhileStationary", \.discardStationary), ("useNewLocationEngine", \.useNewLocationEngine),
+            ("includeTrackingStats", \.includeTrackingStats), ("sendOnlyOnWifi", \.sendOnlyOnWifi),
+            ("showBackgroundLocationIndicator", \.backgroundIndicator), ("savesToICloudDrive", \.savesToICloudDrive),
+            ("discardPointsWithoutGPSDuringTrip", \.tripDiscardWithoutGPS),
+            ("discardPointsWhileStationaryDuringTrip", \.tripDiscardStationary),
+            ("showBackgroundLocationIndicatorDuringTrip", \.tripBackgroundIndicator),
+            ("pausesAutomaticallyDuringTrip", \.tripPausesAutomatically), ("screenLock", \.screenLock),
+            ("pausesAutomatically", \.pausesAutomatically)]
+        try withRestoredPreferences { bridge in
+            bridge.stopRadiusMeters = 0
+            bridge.pausesAutomatically = false
+            bridge.tripPausesAutomatically = false
+            bridge.hideLiveActivityWhileAudioPlays = true  // Also Hide Trips reads as off without it.
+            for item in switches {
+                let original = bridge[keyPath: item.path]
+                for value in [!original, original] {
+                    let before = bridge.settingsSnapshot()
+                    bridge[keyPath: item.path] = value
+                    let after = bridge.settingsSnapshot()
+                    XCTAssertEqual(bridge[keyPath: item.path], value, item.key)
+                    XCTAssertEqual(after[item.key] as? Bool, value, item.key)
+                    XCTAssertEqual(Set(after.keys.filter { !SettingsSchema.equal(before[$0], after[$0]) }), [item.key])
+                }
+            }
+            for key in GLManager.shared().advancedTrackingOptions.filter({ CFGetTypeID($0.value) == CFBooleanGetTypeID() }).keys {
+                let original = bridge.advancedBool(key)
+                for value in [!original, original] {
+                    let before: [String: NSNumber] = GLManager.shared().advancedTrackingOptions
+                    bridge.setAdvancedBool(value, forKey: key)
+                    let after: [String: NSNumber] = GLManager.shared().advancedTrackingOptions
+                    XCTAssertEqual(bridge.advancedBool(key), value, key)
+                    XCTAssertEqual(after.keys.filter { before[$0] != after[$0] }, [key])
+                }
+            }
+        }
+    }
+
+    @MainActor func testEverySettingsPickerKeepsEachChoice() throws {
+        typealias Choice = (key: String, path: ReferenceWritableKeyPath<GLManagerBridge, Int>, values: [Int])
+        let pickers: [Choice] = [
+            ("trackingMode", \.trackingModeIndex, [1, 3, 2, 0]), ("desiredAccuracy", \.accuracyPreset, [2, 1, 0]),
+            ("activityType", \.activityIndex, [0, 2, 1, 3, 4]), ("loggingMode", \.loggingModeIndex, [0, 2, 1]),
+            ("cloudFileMode", \.cloudFileMode, [0, 1]), ("desiredAccuracyDuringTrip", \.tripAccuracyPreset, [2, 1, 0]),
+            ("activityTypeDuringTrip", \.tripActivityIndex, [0, 2, 1, 3, 4]),
+            ("loggingModeDuringTrip", \.tripLoggingModeIndex, [0, 1])]
+        try withRestoredPreferences { bridge in
+            bridge.stopRadiusMeters = 0
+            for picker in pickers {
+                bridge[keyPath: picker.path] = picker.values.last!
+                for value in picker.values {
+                    let before = bridge.settingsSnapshot()
+                    bridge[keyPath: picker.path] = value
+                    let after = bridge.settingsSnapshot()
+                    XCTAssertEqual(bridge[keyPath: picker.path], value, picker.key)
+                    XCTAssertEqual(Set(after.keys.filter { !SettingsSchema.equal(before[$0], after[$0]) }), [picker.key])
+                }
+            }
+        }
+    }
+
+    @MainActor func testResumeDistanceSurvivesWhileEitherTrackingOrTripsPause() throws {
+        try withRestoredPreferences { bridge in
+            for keepsTrips in [false, true] {
+                bridge.pausesAutomatically = true
+                bridge.tripPausesAutomatically = true
+                bridge.resumeDistanceMeters = 200
+                if keepsTrips { bridge.pausesAutomatically = false } else { bridge.tripPausesAutomatically = false }
+                XCTAssertEqual(bridge.resumeDistanceMeters, 200, "The other still pauses and shows this distance")
+                bridge.pausesAutomatically = false
+                bridge.tripPausesAutomatically = false
+                XCTAssertEqual(bridge.resumeDistanceMeters, 0)
+            }
+            bridge.tripPausesAutomatically = true
+            bridge.resumeDistanceMeters = 200
+            bridge.stopRadiusMeters = 100
+            XCTAssertEqual(bridge.resumeDistanceMeters, 200)
+        }
+    }
+
     @MainActor func testApplyKeepsTrackingSwitchAndRefusesToChangeActiveTrip() throws {
         let defaults = UserDefaults.standard
         let domain = Bundle.main.bundleIdentifier!
