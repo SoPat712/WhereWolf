@@ -52,6 +52,7 @@
     [[WhereWolfUploadScheduler shared] start];
     [[WhereWolfWatchLink shared] start];
     [[GLTripEndPrompt shared] start];
+    [[GLWifiPlaceAlerts shared] start];
     [[WhereWolfSettingsSync shared] start];
     [AppShortcutParameters update];
     [GLTripActions startUpdatingQuickActions];

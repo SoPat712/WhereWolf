@@ -36,7 +36,8 @@ upload queue after a trip ends. A new install keeps recent history
 for 168 hours (7 days); you can choose a period from 24 to 168 hours. That limit applies to
 recent history, not to the upload queue, trips, or imported workouts. Server
 settings, Wi-Fi places, and other preferences are also saved locally. The server
-URL and token are saved in a local Keychain item.
+URL and token are saved in a local Keychain item. Arrival and leaving notifications
+for a Wi-Fi place are decided and sent on the device.
 Successful delivery removes acknowledged records from the upload queue without
 deleting recent history. Active trip geometry is cleared when the trip ends;
 its queued summary and any Health export have separate lifetimes.

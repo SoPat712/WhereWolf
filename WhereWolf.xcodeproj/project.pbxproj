@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		00D2E0000000000000000002 /* TripEndPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00D2E0000000000000000001 /* TripEndPrompt.swift */; };
+		00D2E1000000000000000002 /* WifiPlaceAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00D2E1000000000000000001 /* WifiPlaceAlerts.swift */; };
 		00D3E0000000000000000002 /* TripEndPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00D3E0000000000000000001 /* TripEndPromptTests.swift */; };
 		0387653317BBB73588C60951 /* DawarichInsightsClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9B188607C76F01C4C1F7388 /* DawarichInsightsClient.swift */; };
 		04F242940BB39DD7583C928B /* StatusWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 243C8AE0F0527309356468D1 /* StatusWidget.swift */; };
@@ -277,6 +278,7 @@
 /* Begin PBXFileReference section */
 		007A0E62CFBBFA8FE9DEADC3 /* TripModesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripModesView.swift; sourceTree = "<group>"; };
 		00D2E0000000000000000001 /* TripEndPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripEndPrompt.swift; sourceTree = "<group>"; };
+		00D2E1000000000000000001 /* WifiPlaceAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WifiPlaceAlerts.swift; sourceTree = "<group>"; };
 		00D3E0000000000000000001 /* TripEndPromptTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TripEndPromptTests.swift; sourceTree = "<group>"; };
 		045D71F7333BFAF7A4F6289F /* GLTripActions.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = GLTripActions.h; sourceTree = "<group>"; };
 		07DEEF5A710246B9B0582158 /* GLCloudFileWriter.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = GLCloudFileWriter.m; sourceTree = "<group>"; };
@@ -907,6 +909,7 @@
 			isa = PBXGroup;
 			children = (
 				AA7151AC0000000000000002 /* WifiPlace.swift */,
+				00D2E1000000000000000001 /* WifiPlaceAlerts.swift */,
 				AA7151AC0000000000000003 /* WifiPlaceEditorView.swift */,
 				AA7151AC0000000000000005 /* WifiPlaceIconView.swift */,
 				0FCAFE00F00D0000000000A1 /* WifiPlaceListView.swift */,
@@ -1231,6 +1234,7 @@
 				BB7151AC0000000000000004 /* WifiPlaceNetworksView.swift in Sources */,
 				BB7151AC0000000000000003 /* WifiPlaceEditorView.swift in Sources */,
 				BB7151AC0000000000000002 /* WifiPlace.swift in Sources */,
+				00D2E1000000000000000002 /* WifiPlaceAlerts.swift in Sources */,
 				0FCAFE00F00D0000000000D1 /* WhereWolfLocationEngine.swift in Sources */,
 				0FCAFE00F00D0000000000F1 /* GLManagerBridge.swift in Sources */,
 				C0B0A0000000000000000006 /* OnboardingView.swift in Sources */,

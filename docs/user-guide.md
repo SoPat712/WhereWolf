@@ -103,6 +103,9 @@ GPS wanders indoors. A Wi-Fi Place ties network names to a point on the map: whi
 records that point, or nothing, instead of the wandering fixes. Add one in Settings → Wi-Fi Places. iOS only reveals
 the network you're connected to, so other names have to be typed.
 
+Each place can notify you **When I Arrive** and **When I Leave**. Both start off and work while tracking or a trip is on.
+You've arrived once the phone joins one of the place's networks there, and left once you're about 300 m away.
+
 ## Siri, widgets and Apple Watch
 
 - **Siri and Shortcuts** can start and end trips, turn tracking on and off, and send now: "Start a walk in WhereWolf".

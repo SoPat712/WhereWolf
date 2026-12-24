@@ -1164,6 +1164,13 @@ these rules exist because the obvious alternative failed.
   and a capable signing profile. Backup & Sync uses `wifiPlaces`; imports accept old
   `wifiZones` by conversion and discard legacy distance fields on import and save.
   Never export or sync the observed catalog.
+- **Place alerts**: `alertsOnArrival` and `alertsOnLeaving` are optional per-place keys, written only when on.
+  `GLWifiPlaceAlerts` receives the newest raw fix of every batch, before saving is decided, since a place that records
+  nothing never posts new data. It checks again when the phone joins Wi-Fi, accepting a fix up to five minutes old,
+  because Wi-Fi often joins after fixes stop. Arrival needs a place's network near its pin; only distance beyond 300 m plus
+  the fix's full accuracy, agreed by a second fix at least 30 seconds later, or a match at another place ends a stay.
+  `WifiPlacePresence` in defaults keeps the answer across relaunches and is never exported. Editing a place or time
+  without tracking or a trip clears it, and the first answer after that is adopted without an alert.
 
 ## Tracking constraints
 

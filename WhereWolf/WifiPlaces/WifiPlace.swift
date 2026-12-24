@@ -50,6 +50,8 @@ struct WifiPlace: Identifiable, Equatable {
     var color: String
     var record: Recording
     var symbolChosen: Bool
+    var alertsOnArrival = false
+    var alertsOnLeaving = false
 
     init(id: String = UUID().uuidString, name: String = "", latitude: Double = 0,
          longitude: Double = 0, networks: [String] = [],
@@ -81,13 +83,19 @@ struct WifiPlace: Identifiable, Equatable {
                   longitude: longitude.doubleValue,
                   networks: networks, symbol: symbol, color: color, record: record,
                   symbolChosen: value["symbolChosen"] as? Bool ?? false)
+        alertsOnArrival = value["alertsOnArrival"] as? Bool ?? false
+        alertsOnLeaving = value["alertsOnLeaving"] as? Bool ?? false
     }
 
     var dictionary: [String: Any] {
-        ["id": id, "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
-         "latitude": latitude, "longitude": longitude,
-         "networks": networks, "symbol": symbol, "color": color,
-         "record": record.rawValue, "symbolChosen": symbolChosen]
+        var values: [String: Any] = ["id": id, "name": name.trimmingCharacters(in: .whitespacesAndNewlines),
+                                     "latitude": latitude, "longitude": longitude,
+                                     "networks": networks, "symbol": symbol, "color": color,
+                                     "record": record.rawValue, "symbolChosen": symbolChosen]
+        // Written only when on, so places saved before alerts existed stay as they were.
+        if alertsOnArrival { values["alertsOnArrival"] = true }
+        if alertsOnLeaving { values["alertsOnLeaving"] = true }
+        return values
     }
 
     var isValid: Bool { Self(dictionary) != nil }

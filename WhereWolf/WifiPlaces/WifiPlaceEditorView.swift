@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UserNotifications
 
 struct WifiPlaceEditorView: View {
     @Environment(\.dismiss) private var dismiss
@@ -11,6 +12,7 @@ struct WifiPlaceEditorView: View {
     @State private var showingIcon = false
     @State private var confirmingDelete = false
     @State private var saveFailed = false
+    @State private var alertsBlocked = false
     private let isNew: Bool
 
     init(place: WifiPlace? = nil) {
@@ -97,6 +99,23 @@ struct WifiPlaceEditorView: View {
                 Text(draft.record.footer)
             }
 
+            Section {
+                Toggle("When I Arrive", isOn: $draft.alertsOnArrival)
+                    .accessibilityIdentifier("wherewolf.wifiPlaces.alertArrival")
+                Toggle("When I Leave", isOn: $draft.alertsOnLeaving)
+                    .accessibilityIdentifier("wherewolf.wifiPlaces.alertLeaving")
+                if alertsBlocked && wantsAlerts {
+                    Button("Allow Notifications in Settings") {
+                        guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return }
+                        UIApplication.shared.open(url)
+                    }
+                }
+            } header: {
+                Text("Notify Me")
+            } footer: {
+                Text("Works while tracking or a trip is on. You’ve arrived once you join one of these networks here, and left once you’re about \(WifiPlace.distanceLabel(GLWifiPlaceMatchDistance)) away.")
+            }
+
             if !isNew {
                 Section {
                     Button("Delete Place", role: .destructive) { confirmingDelete = true }
@@ -156,10 +175,26 @@ struct WifiPlaceEditorView: View {
         .onChange(of: draft) { _, _ in
             if !isNew, canSave { saveDraft() }
         }
-        .task { _ = await bridge.refreshWifiNetwork() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { _ = await bridge.refreshWifiNetwork() } }
+        .onChange(of: wantsAlerts) { _, wanted in
+            guard wanted else { return }
+            Task {
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                await refreshAlertPermission()
+            }
         }
+        .task { _ = await bridge.refreshWifiNetwork() }
+        .task { await refreshAlertPermission() }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { _ = await bridge.refreshWifiNetwork() }
+            Task { await refreshAlertPermission() }
+        }
+    }
+
+    private var wantsAlerts: Bool { draft.alertsOnArrival || draft.alertsOnLeaving }
+
+    private func refreshAlertPermission() async {
+        alertsBlocked = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
     private var canSave: Bool { coordinateChosen && draft.isValid }

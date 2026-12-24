@@ -218,10 +218,11 @@ static NSDictionary *GLNormalizedWifiPlace(id object) {
         @"latitude": @(latitude.doubleValue), @"longitude": @(longitude.doubleValue),
         @"networks": networks.array,
         @"symbol": symbol, @"color": color, @"record": record} mutableCopy];
-    if(place[@"symbolChosen"]) {
-        id chosen = place[@"symbolChosen"];
-        if(![chosen isKindOfClass:NSNumber.class] || ([chosen doubleValue] != 0 && [chosen doubleValue] != 1)) return nil;
-        result[@"symbolChosen"] = @([chosen boolValue]);
+    for(NSString *key in @[@"symbolChosen", @"alertsOnArrival", @"alertsOnLeaving"]) {
+        id value = place[key];
+        if(!value) continue;
+        if(![value isKindOfClass:NSNumber.class] || ([value doubleValue] != 0 && [value doubleValue] != 1)) return nil;
+        result[key] = @([value boolValue]);
     }
     return result.copy;
 }
@@ -4002,6 +4003,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     }
 
     [self rememberWifiNetworkInfo:self.batchWifiInfo location:locations.lastObject date:NSDate.date];
+    [[GLWifiPlaceAlerts shared] updateWithLocation:self.lastReceivedLocation network:self.batchWifiInfo[@"SSID"]];
     locations = [place[@"record"] isEqual:@"nothing"] ? usable : [self locationsByApplyingWifiPlace:usable networkInfo:self.batchWifiInfo];
 
     NSString *activityType = @"";
