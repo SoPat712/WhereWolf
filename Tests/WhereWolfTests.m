@@ -438,10 +438,15 @@ static int denyCommit(void *context, int action, const char *first, const char *
 - (CLLocation *)location:(double)latitude time:(NSTimeInterval)time {
     return [[CLLocation alloc] initWithCoordinate:CLLocationCoordinate2DMake(latitude, -122.67) altitude:10 horizontalAccuracy:5 verticalAccuracy:5 course:0 speed:2 timestamp:[NSDate dateWithTimeIntervalSince1970:time]];
 }
+// Counts short run loop passes rather than elapsed time, so a pause of the whole process costs one pass.
+- (void)waitUntil:(BOOL (^)(void))condition {
+    for(int pass = 0; pass < 500 && !condition(); pass++) {
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+    }
+    XCTAssertTrue(condition(), @"The condition was not met in 500 passes");
+}
 - (void)waitForSend {
-    NSPredicate *done = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) { return !self.manager.sendInProgress; }];
-    [self expectationForPredicate:done evaluatedWithObject:self.manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    [self waitUntil:^BOOL { return !self.manager.sendInProgress; }];
 }
 - (void)failCommits:(BOOL)fail {
     Ivar ivar = class_getInstanceVariable(LOLDatabase.class, "db");
@@ -577,9 +582,7 @@ static int denyCommit(void *context, int action, const char *first, const char *
     [manager processLocations:@[[self location:45.5 time:1000]]];
     XCTAssertTrue(manager.protectedDuringProcessing);
     XCTAssertEqual(self.count, 1);
-    NSPredicate *ended = [NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) { return !manager.saveAllowanceActive; }];
-    [self expectationForPredicate:ended evaluatedWithObject:manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    [self waitUntil:^BOOL { return !manager.saveAllowanceActive; }];
     XCTAssertEqual(manager.allowanceEndCount, 1);
 }
 - (void)testFailedQueueSaveEndsItsAllowanceAndRetainsTheAcceptedBaseline {
@@ -2123,10 +2126,9 @@ static int denyCommit(void *context, int action, const char *first, const char *
         [request respond:@"{\"result\":\"ok\"}" status:200];
     };
     [self.manager sendQueueNow];
-    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    [self waitUntil:^BOOL {
         return self.count == 0 && !self.manager.sendInProgress;
-    }] evaluatedWithObject:self.manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    }];
     XCTAssertEqual(requests, 4);
 }
 - (void)testSendNowDuringAutomaticSendRemembersFlush {
@@ -2142,10 +2144,9 @@ static int denyCommit(void *context, int action, const char *first, const char *
     [self.manager sendQueueNow];
     requestHandler = ^(WhereWolfTestProtocol *request) { [request respond:@"{\"result\":\"ok\"}" status:200]; };
     [pending respond:@"{\"result\":\"ok\"}" status:200];
-    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    [self waitUntil:^BOOL {
         return self.count == 0 && !self.manager.sendInProgress;
-    }] evaluatedWithObject:self.manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    }];
 }
 - (id<GLWifiOnlySendingTesting>)wifiOnlyOnCellular {
     id<GLWifiOnlySendingTesting> wifi = [NSClassFromString(@"GLWifiOnlySending") performSelector:@selector(shared)];
@@ -2172,10 +2173,9 @@ static int denyCommit(void *context, int action, const char *first, const char *
     [wifi setForTestingWithEnabled:YES expensive:@NO];
     XCTAssertFalse(self.manager.waitingForWifi);
     [self.manager wifiOnlySendingChanged];
-    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    [self waitUntil:^BOOL {
         return self.count == 0 && !self.manager.sendInProgress;
-    }] evaluatedWithObject:self.manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    }];
     XCTAssertEqual(requests, 3);
 }
 - (void)testSendNowDrainsWhileWaitingForWifi {
@@ -2189,10 +2189,9 @@ static int denyCommit(void *context, int action, const char *first, const char *
         [request respond:@"{\"result\":\"ok\"}" status:200];
     };
     [self.manager sendQueueNow];
-    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    [self waitUntil:^BOOL {
         return self.count == 0 && !self.manager.sendInProgress;
-    }] evaluatedWithObject:self.manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    }];
     XCTAssertEqual(requests, 3);
     XCTAssertFalse(self.manager.pendingUploads);
 }
@@ -2323,10 +2322,9 @@ static int denyCommit(void *context, int action, const char *first, const char *
         [request respond:@"[]" status:200];
     };
     [self.manager sendQueueIfTimeElapsed];
-    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    [self waitUntil:^BOOL {
         return self.count == 0 && !self.manager.sendInProgress;
-    }] evaluatedWithObject:self.manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    }];
     XCTAssertEqual(requests, 3);
 }
 - (void)testCoverageStatusDoesNotInitializeLocationAcquisition {
@@ -2348,10 +2346,9 @@ static int denyCommit(void *context, int action, const char *first, const char *
         [request respond:@"" status:requests == 1 ? 204 : 503];
     };
     [self.manager sendQueueNow];
-    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    [self waitUntil:^BOOL {
         return requests == 2 && !self.manager.sendInProgress;
-    }] evaluatedWithObject:self.manager handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    }];
     XCTAssertNil([self queued:@"one"]);
     XCTAssertNotNil([self queued:@"event"]);
 }
@@ -2717,10 +2714,9 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertEqual(completions, 2);
     XCTAssertEqualObjects(self.manager.userSendFeedback, @"sending");
     XCTAssertEqual([[self.manager valueForKey:@"sendWaiters"] count], 0);
-    [self expectationForPredicate:[NSPredicate predicateWithBlock:^BOOL(id object, NSDictionary *bindings) {
+    [self waitUntil:^BOOL {
         return writer.finish != nil;
-    }] evaluatedWithObject:writer handler:nil];
-    [self waitForExpectationsWithTimeout:5 handler:nil];
+    }];
     writer.finish(nil);
     writer.finish = nil;
     XCTAssertEqual(self.count, 0);
