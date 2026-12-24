@@ -3499,19 +3499,29 @@ private final class HistoryRulerTicks: UIView {
                     stretch: landmarks.stretch(frame: frame, at: mark.time), sticky: true)
             }
         }
-        let dayMarks = landmarks.isServerRuler ? spacedMarks(landmarks.days)
-            : HistoryLandmarks.visibleMarks(landmarks.days, in: markRange)
-        for day in dayMarks {
-            let dayIndex = landmarks.markPosition(day, mapping: mapping)
-            let x = x(at: dayIndex)
-            context.setStrokeColor(UIColor.separator.cgColor)
+        let visibleDays = Array(HistoryLandmarks.visibleMarks(landmarks.days, in: markRange))
+        let visibleDayXs = visibleDays.map { x(at: landmarks.markPosition($0, mapping: mapping)) }
+        let kept = HistoryRulerDayLines.merged(visibleDayXs)
+        let days = kept.map { visibleDays[$0] }, dayXs = kept.map { visibleDayXs[$0] }
+        let dayNames = HistoryRulerDayLines.names(xs: dayXs, full: days.map { measure(landmarks.text(for: $0)) },
+            letter: days.map { measure(landmarks.letter(for: $0)) }, ranks: days.map(landmarks.weekdayRank))
+        for index in days.indices {
+            let gap = min(index > 0 ? dayXs[index] - dayXs[index - 1] : .infinity,
+                          index + 1 < days.count ? dayXs[index + 1] - dayXs[index] : .infinity)
+            let color = UIColor.separator.cgColor
+            context.setStrokeColor(color.copy(alpha: color.alpha * HistoryRulerDayLines.opacity(gap: gap)) ?? color)
             context.setLineWidth(0.5)
-            context.move(to: CGPoint(x: x, y: 0))
-            context.addLine(to: CGPoint(x: x, y: bounds.height))
+            context.move(to: CGPoint(x: dayXs[index], y: 0))
+            context.addLine(to: CGPoint(x: dayXs[index], y: bounds.height))
             context.strokePath()
+        }
+        // The day held at the left edge comes last, so it gives way to the next one instead of hiding it.
+        for index in days.indices.filter({ dayXs[$0] + 3 >= 0 }) + days.indices.filter({ dayXs[$0] + 3 < 0 })
+        where dayNames[index] != .none {
             // Use the boundary's actual date even while its fine-scale label sits at the next fix.
-            add(landmarks.text(for: day), at: x + 3, priority: .day,
-                stretch: landmarks.stretch(frame: .day, at: day.time), sticky: true)
+            add(dayNames[index] == .full ? landmarks.text(for: days[index]) : landmarks.letter(for: days[index]),
+                at: dayXs[index] + 3, priority: .day,
+                stretch: landmarks.stretch(frame: .day, at: days[index].time), sticky: true)
         }
         if firstFixVisible {
             let startX = x(at: 0)
@@ -3562,12 +3572,21 @@ private final class HistoryRulerTicks: UIView {
             if finer < previous { labelLevel = finer }
         } else { labelLevel = proposed }
         let level = labelLevel ?? proposed
-        var lastTimeX = -CGFloat.infinity
-        for mark in HistoryLandmarks.visibleMarks(landmarks.timeMarks[level], in: markRange) {
+        // Midnight is the day's own line. Where the coarsest times crowd, noon wins, and a time whose text would
+        // cross into the next day is left out, so a pinch adds and removes times without trading one for another.
+        let midnights = Set(visibleDays.map(\.time))
+        let times = HistoryLandmarks.visibleMarks(landmarks.timeMarks[level], in: markRange)
+            .filter { !midnights.contains($0.time) }
+        let coarsestTimes = level == landmarks.timeMarks.count - 1
+        var timeXs: [CGFloat] = []
+        for mark in coarsestTimes ? times.filter(landmarks.isNoon) + times.filter({ !landmarks.isNoon($0) }) : times {
             let x = x(at: landmarks.markPosition(mark, mapping: mapping))
-            guard x - lastTimeX >= 60 else { continue }
-            lastTimeX = x
-            add(landmarks.text(for: mark), at: x + 3, priority: .time, hairline: x)
+            guard !timeXs.contains(where: { abs($0 - x) < 60 }) else { continue }
+            let text = landmarks.text(for: mark)
+            let next = HistoryLandmarks.lowerBound(dayXs.count) { dayXs[$0] > x }
+            guard next == dayXs.count || dayXs[next] - x >= measure(text) + 6 else { continue }
+            timeXs.append(x)
+            add(text, at: x + 3, priority: .time, hairline: x)
         }
         for placement in HistoryRulerLabelLayout.resolve(candidates) {
             let label = labels[placement.id]

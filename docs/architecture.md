@@ -291,7 +291,10 @@ these rules exist because the obvious alternative failed.
   UIKit draws only visible landmarks alongside the bars, including during scale easing.
   Local-midnight dividers and weekday labels outrank stop labels, which outrank no-data labels, then time
   labels; time marks coarsen through 1/5/15 minutes, 1 hour and 6 hours to keep at least
-  60 points between labels. No top-lane label draws cut by an edge: a day, month or year label whose mark has
+  60 points between labels. Every local midnight on screen keeps its divider, faded where days crowd, and its name
+  shortens to one letter before it is left out (`HistoryRulerDayLines`); names that still collide go by weekday, never by distance
+  from the left edge. Skipping days by distance swapped the dividers for other days' during a pinch, which read as
+  the ruler zooming the wrong way. Six-hour times prefer noon and leave midnight to the divider. No top-lane label draws cut by an edge: a day, month or year label whose mark has
   just passed the left edge holds there until it scrolls out, and any other label that does not fit is left out.
   A day cell or stop capsule cut by an edge keeps its name inside its visible part, or shows none.
   Stop capsules use the nearest Wi-Fi Place within
@@ -300,6 +303,9 @@ these rules exist because the obvious alternative failed.
   coordinates never supply names. Place IDs join the refreshed catalog; symbols use the Wi-Fi name rules.
   Blend spaces fixes evenly through five minutes per bar and at Every point. Coarser scales use cumulative
   interval^w widths, normalized to the point count: w = smoothstep(clamp(log(seconds per bar / 300) / log(288))).
+  A long stay has few fixes and much time, so that curve alone could widen it on screen while zooming out. Each axis
+  therefore limits how fast w rises for the interval nine tenths of its time falls within: such a stay always
+  narrows as the scale coarsens, and w still reaches 1 at a day per bar (`HistoryRulerAxis.schedule`).
   Eleven prefix sums (w = 0, 0.1, …, 1) build with landmarks off the main thread; gestures interpolate
   cached neighbours, with inverse lookup for scrolling, holds, labels and camera windows. Publish completed
   caches after ruler interaction ends so they cannot reset momentum. For sparse history

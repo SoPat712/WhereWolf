@@ -37,6 +37,48 @@ final class HistoryLandmarkTests: XCTestCase {
         XCTAssertLessThan(1 - HistoryRulerAxis.weight(secondsPerBar: 86_399.99), 1e-10)
     }
 
+    func testZoomingOutNeverWidensALongStay() {
+        // Invented weeks: a fix a second on two drives a day, one every quarter, half or whole hour parked, five days at home.
+        for parked in [900.0, 1_800, 3_600] {
+            var times: [Date] = [], time = 0.0, home = 0..<0
+            func add(_ duration: Double, every interval: Double) {
+                for _ in 0..<Int(duration / interval) { times.append(Date(timeIntervalSince1970: time)); time += interval }
+            }
+            for day in 0..<14 {
+                if day == 7 { let start = times.count; add(5 * 86_400, every: parked); home = start..<(times.count - 1) }
+                for _ in 0..<2 { add(39_600, every: parked); add(1_800, every: 1) }
+            }
+            let axis = HistoryRulerAxis(timestamps: times)
+            let detents = HistoryRulerCoarseDrag.Detents(tickCount: times.count, rulerWidth: 350)
+            var narrowest = CGFloat.infinity, growth: CGFloat = 1
+            for step in stride(from: 0.0, through: log(detents.steps[0]), by: 0.02).map(exp) {
+                let mapping = axis.mapping(pointsPerBar: step, pointCount: times.count)
+                let scale = HistoryRulerCoarseDrag.scale(step: step, coarsest: detents.steps[0])
+                let width = CGFloat((mapping.coordinate(at: Double(home.upperBound)) - mapping.coordinate(at: Double(home.lowerBound))) / step) * scale.spacing
+                narrowest = min(narrowest, width)
+                growth = max(growth, width / narrowest)
+            }
+            // The plain curve widens these stays by half or more; interpolating the schedule leaves about a point.
+            XCTAssertLessThan(growth, 1.02, "\(parked) s parked")
+            XCTAssertEqual(axis.weight(secondsPerBar: 300), 0)
+            XCTAssertEqual(axis.weight(secondsPerBar: 86_400), 1)
+            XCTAssertEqual(axis.weight(secondsPerBar: 604_800), 1)
+            XCTAssertEqual(axis.weight(secondsPerBar: .nan), 0)
+        }
+    }
+
+    func testTimeScheduleRisesFromPointsToTimeAndStaysPlainWithoutLongStays() {
+        XCTAssertNil(HistoryRulerAxis.schedule(stayWidths: [1, 1, 1]))
+        XCTAssertNil(HistoryRulerAxis.schedule(stayWidths: [1, 1.1, 1.2]), "A little growth fits the plain curve")
+        for last in [30.0, 200, 5_000] {
+            let widths = (0...10).map { pow(last, Double($0) / 10) }
+            guard let schedule = HistoryRulerAxis.schedule(stayWidths: widths) else { return XCTFail("Needs its own curve") }
+            XCTAssertEqual(schedule.first, 0)
+            XCTAssertEqual(schedule.last, 1)
+            XCTAssertTrue(zip(schedule, schedule.dropFirst()).allSatisfy { $0 <= $1 })
+        }
+    }
+
     func testBlendFineScalesKeepTheExactPointAxisIncludingLive() {
         let timestamps = [0.0, 1, 2, 3, 240].map { Date(timeIntervalSince1970: $0) }
         let axis = HistoryRulerAxis(timestamps: timestamps)
@@ -424,6 +466,44 @@ final class HistoryLandmarkTests: XCTestCase {
         XCTAssertEqual(placements.map(\.id), [11])
         XCTAssertEqual(placements[0].frame, frame)
         XCTAssertFalse(placements[0].symbolOnly)
+    }
+
+    @MainActor func testZoomingInOnlyAddsDayNamesAndNeverSwapsThem() {
+        let landmarks = makeLandmarks(route(count: 15 * 24, every: 3_600, metersPerPoint: 0))
+        let days = landmarks.days
+        XCTAssertGreaterThanOrEqual(days.count, 14)
+        let full = days.map { _ in CGFloat(20) }, letter = days.map { _ in CGFloat(7) }
+        let ranks = days.map(landmarks.weekdayRank)
+        XCTAssertEqual(Set(ranks.prefix(7)), Set(0..<7))
+        var named = Set<Int>()
+        for spacing in stride(from: CGFloat(3), through: 60, by: 0.5) {
+            let xs = days.indices.map { CGFloat($0) * spacing }
+            XCTAssertEqual(HistoryRulerDayLines.merged(xs), Array(days.indices), "Every day keeps its line")
+            let names = HistoryRulerDayLines.names(xs: xs, full: full, letter: letter, ranks: ranks)
+            let now = Set(names.indices.filter { names[$0] != .none })
+            if spacing >= 11 { XCTAssertEqual(now.count, days.count, "Every day is named at \(spacing) points") }
+            if spacing >= 26 { XCTAssertTrue(names.allSatisfy { $0 == .full }) }
+            if spacing >= 11 { XCTAssertTrue(now.isSuperset(of: named)) }
+            named = now
+        }
+    }
+
+    func testMidnightsInsideOneSilenceShareTheLineOfTheDayItEnded() {
+        XCTAssertEqual(HistoryRulerDayLines.merged([10, 50, 50, 50.5, 90]), [0, 3, 4])
+        XCTAssertEqual(HistoryRulerDayLines.merged([]), [])
+        XCTAssertEqual(HistoryRulerDayLines.opacity(gap: 0), 0.25)
+        XCTAssertEqual(HistoryRulerDayLines.opacity(gap: 20), 1)
+    }
+
+    func testDayNamesNeverOverlapWithUnevenSpacing() {
+        let xs: [CGFloat] = [0, 5, 9, 40, 52, 58, 61, 120]
+        let full = xs.map { _ in CGFloat(20) }, letter = xs.map { _ in CGFloat(7) }
+        let names = HistoryRulerDayLines.names(xs: xs, full: full, letter: letter, ranks: [3, 0, 1, 2, 6, 5, 4, 0])
+        let spans = names.indices.filter { names[$0] != .none }.map { ($0, names[$0] == .full ? full[$0] : letter[$0]) }
+        for (left, right) in zip(spans, spans.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(xs[right.0], xs[left.0] + left.1 + 3)
+        }
+        XCTAssertEqual(names[7], .full)
     }
 
     func testSnapEntersAtSixPointsAndHoldsUntilFingerTravelExceedsTen() {

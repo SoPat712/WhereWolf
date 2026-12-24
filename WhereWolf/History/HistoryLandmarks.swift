@@ -9,6 +9,8 @@ final class HistoryRulerAxis {
     let interval: TimeInterval?
     private let cumulative: [[Double]]
     private let samplePositions: [Int]?
+    // Time share by progress from five minutes to a day per bar, or nil where the plain curve already holds.
+    private let schedule: [Double]?
 
     init(timestamps: [Date], positions: [Int]? = nil) {
         samplePositions = positions
@@ -18,12 +20,14 @@ final class HistoryRulerAxis {
         let mean = pointCount > 1 ? span / Double(pointCount - 1) : 0
         let meanInterval = mean.isFinite && mean > 0 ? mean : nil
         interval = meanInterval
-        guard pointCount > 1, let interval = meanInterval else { cumulative = []; return }
+        guard pointCount > 1, let interval = meanInterval else { cumulative = []; schedule = nil; return }
         let intervals = timestamps.indices.dropFirst().map { index -> (duration: Double, width: Double) in
             let value = timestamps[index].timeIntervalSince(timestamps[index - 1])
             let width = Double(positions.map { $0[index] - $0[index - 1] } ?? 1)
             return (value.isFinite && value >= 0 ? max(0.000_001, value) / interval / width : 1, width)
         }
+        let stay = Self.stayInterval(intervals)
+        var stayWidths = [1.0]
         cumulative = (0...Self.weightSteps).map { step in
             if step == 0 { return positions?.map(Double.init) ?? (0..<timestamps.count).map(Double.init) }
             let weight = Double(step) / Double(Self.weightSteps)
@@ -34,20 +38,84 @@ final class HistoryRulerAxis {
             let normalization = Double(pointCount - 1) / sum
             for index in prefix.indices { prefix[index] *= normalization }
             prefix[prefix.count - 1] = Double(pointCount - 1)
+            stayWidths.append(normalization * pow(stay, weight))
             return prefix
         }
+        schedule = Self.schedule(stayWidths: stayWidths)
     }
 
     // The approved sketch's beta is 1-w. Keep its smoothstep in log time, without quantizing gestures.
     static func weight(secondsPerBar: TimeInterval) -> Double {
-        guard secondsPerBar > 300 else { return 0 }
-        let t = min(1, log(secondsPerBar / 300) / log(86_400.0 / 300))
+        let t = progress(secondsPerBar: secondsPerBar)
         return t * t * (3 - 2 * t)
+    }
+
+    private static let span = log(86_400.0 / 300)
+
+    private static func progress(secondsPerBar: TimeInterval) -> Double {
+        secondsPerBar > 300 ? min(1, log(secondsPerBar / 300) / span) : 0
+    }
+
+    func weight(secondsPerBar: TimeInterval) -> Double {
+        guard let schedule else { return Self.weight(secondsPerBar: secondsPerBar) }
+        let place = Self.progress(secondsPerBar: secondsPerBar) * Double(schedule.count - 1)
+        let lower = Int(place)
+        guard lower + 1 < schedule.count else { return 1 }
+        return schedule[lower] + (schedule[lower + 1] - schedule[lower]) * (place - Double(lower))
+    }
+
+    // A stay's fixes are far apart, so it widens as time takes over from points. The spacing between its fixes,
+    // as a multiple of the average: nine tenths of recorded time passes in intervals no longer than this.
+    private static func stayInterval(_ intervals: [(duration: Double, width: Double)]) -> Double {
+        let sorted = intervals.sorted { $0.duration < $1.duration }
+        let total = sorted.reduce(0) { $0 + $1.duration * $1.width }
+        var sum = 0.0
+        for interval in sorted {
+            sum += interval.duration * interval.width
+            if sum >= total * 0.9 { return interval.duration }
+        }
+        return 1
+    }
+
+    // Zooming out must never widen a stay: time then takes over only as fast as the bars shrink, and catches up
+    // with the plain curve by a day per bar. Where no curve can do that, spread the growth evenly.
+    static func schedule(stayWidths: [Double], count: Int = 96) -> [Double]? {
+        guard let last = stayWidths.last, last > 1, stayWidths.allSatisfy({ $0.isFinite && $0 > 0 }) else { return nil }
+        func width(_ weight: Double) -> Double {
+            let place = weight * Double(stayWidths.count - 1)
+            let lower = min(stayWidths.count - 2, Int(place))
+            return stayWidths[lower] + (stayWidths[lower + 1] - stayWidths[lower]) * (place - Double(lower))
+        }
+        func weight(reaching target: Double, from low: Double, to high: Double) -> Double {
+            var low = low, high = high
+            for _ in 0..<30 {
+                let middle = (low + high) / 2
+                if width(middle) <= target { low = middle } else { high = middle }
+            }
+            return low
+        }
+        let growth = exp(0.95 * span / Double(count))
+        var result = [0.0]
+        var limited = false
+        for step in 1...count {
+            let t = Double(step) / Double(count), previous = result[step - 1]
+            let plain = max(previous, t * t * (3 - 2 * t))
+            let limit = width(previous) * growth
+            if width(plain) <= limit { result.append(plain) }
+            else { limited = true; result.append(weight(reaching: limit, from: previous, to: plain)) }
+        }
+        guard limited else { return nil }
+        if result[count] < 0.999 {
+            result = (0...count).map { weight(reaching: pow(last, Double($0) / Double(count)), from: 0, to: 1) }
+        }
+        result[0] = 0
+        result[count] = 1
+        return result
     }
 
     func mapping(pointsPerBar: Double, pointCount: Int, interval: TimeInterval? = nil) -> Mapping {
         let interval = interval ?? self.interval ?? 0
-        let weight = Self.weight(secondsPerBar: interval * pointsPerBar)
+        let weight = weight(secondsPerBar: interval * pointsPerBar)
         // Even a sparse archive's Every point remains literal. Open its dial smoothly over the first
         // octave when the average interval already exceeds five minutes; ordinary phone history uses 1.
         let opening = interval > 300 ? min(1, max(0, log(max(1, pointsPerBar)) / log(2))) : 1
@@ -389,7 +457,7 @@ struct HistoryStopBoundary: Equatable {
 }
 
 struct HistoryTimeMark: Hashable {
-    enum Style: Hashable { case year, month, weekday, minute, hour }
+    enum Style: Hashable { case year, month, weekday, weekdayLetter, minute, hour }
     let index: Int
     let time: Date
     let style: Style
@@ -736,6 +804,7 @@ final class HistoryLandmarks {
             case .year: formatter.setLocalizedDateFormatFromTemplate("yyyy")
             case .month: formatter.setLocalizedDateFormatFromTemplate("MMM")
             case .weekday: formatter.dateFormat = "EEE"
+            case .weekdayLetter: formatter.setLocalizedDateFormatFromTemplate("ccccc")
             case .minute: formatter.dateStyle = .none; formatter.timeStyle = .short
             case .hour: formatter.setLocalizedDateFormatFromTemplate("j")
             }
@@ -936,6 +1005,17 @@ final class HistoryLandmarks {
         return Double(mark.index) + (fractional - Double(mark.index)) * weight
     }
 
+    @MainActor func letter(for day: HistoryTimeMark) -> String {
+        text(for: HistoryTimeMark(index: day.index, time: day.time, style: .weekdayLetter))
+    }
+
+    // Which names win where few fit: fixed to the calendar, so the same ones win at any scroll position.
+    func weekdayRank(_ day: HistoryTimeMark) -> Int {
+        [6, 0, 4, 2, 5, 1, 3][calendar.component(.weekday, from: day.time) - 1]
+    }
+
+    func isNoon(_ mark: HistoryTimeMark) -> Bool { calendar.component(.hour, from: mark.time) == 12 }
+
     // Coarsen until every adjacent boundary in the viewport is at least 60 screen points apart.
     func timeLevel(in range: ClosedRange<Double>, pointsPerBar: Double, spacing: Double,
                    mapping: HistoryRulerAxis.Mapping? = nil) -> Int {
@@ -1048,6 +1128,45 @@ struct HistoryRulerLabelLayout {
                 result.append(Placement(id: candidate.id, frame: candidate.frame, symbolOnly: false))
             } else if let frame = candidate.symbolFrame, fits(frame) {
                 result.append(Placement(id: candidate.id, frame: frame, symbolOnly: true))
+            }
+        }
+        return result
+    }
+}
+
+// Every day keeps its line, and a day with less room gets a shorter name instead of being left out. Leaving days
+// out by distance from the first one on screen swapped the lines for other days' during a pinch, which read as
+// the ruler moving against the fingers.
+enum HistoryRulerDayLines {
+    enum Name: Equatable { case full, letter, none }
+    static let merge: CGFloat = 2
+
+    // Midnights inside one silence share a position while fixes are evenly spaced; the last names the day the
+    // recording resumed.
+    static func merged(_ xs: [CGFloat]) -> [Int] {
+        xs.indices.filter { $0 == xs.count - 1 || xs[$0 + 1] - xs[$0] >= merge }
+    }
+
+    static func opacity(gap: CGFloat) -> CGFloat { min(1, max(0.25, (gap - merge) / 8)) }
+
+    static func names(xs: [CGFloat], full: [CGFloat], letter: [CGFloat], ranks: [Int]) -> [Name] {
+        var result = [Name](repeating: .none, count: xs.count)
+        var taken: [ClosedRange<CGFloat>] = []
+        var tight: [Int] = []
+        for index in xs.indices {
+            let gap = index + 1 < xs.count ? xs[index + 1] - xs[index] : .infinity
+            result[index] = gap >= full[index] + 6 ? .full : gap >= letter[index] + 4 ? .letter : .none
+            guard result[index] != .none else { tight.append(index); continue }
+            taken.append(xs[index]...(xs[index] + (result[index] == .full ? full : letter)[index]))
+        }
+        for index in tight.sorted(by: { (ranks[$0], $0) < (ranks[$1], $1) }) {
+            for (name, width) in [(Name.full, full[index]), (.letter, letter[index])] {
+                let span = xs[index]...(xs[index] + width)
+                guard !taken.contains(where: { $0.lowerBound < span.upperBound + 4 && span.lowerBound < $0.upperBound + 4 })
+                else { continue }
+                result[index] = name
+                taken.append(span)
+                break
             }
         }
         return result
