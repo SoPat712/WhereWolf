@@ -21,10 +21,38 @@ enum DawarichReviewStatus: Equatable {
     case unreachable
 }
 
+// Dawarich keeps km or mi per account. The last answer is kept so saved insights open in the same unit offline.
+enum DawarichDistanceUnit: String {
+    case km, mi
+    static let defaultsKey = "DawarichDistanceUnit"
+
+    static var current: Self {
+        UserDefaults.standard.string(forKey: defaultsKey).flatMap(Self.init)
+            ?? (Locale.current.measurementSystem == .metric ? .km : .mi)
+    }
+
+    static func account(_ data: Data?, response: URLResponse?, error: Error?) -> Self? {
+        guard error == nil, let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), let data,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let user = object["user"] as? [String: Any], let settings = user["settings"] as? [String: Any],
+              let maps = settings["maps"] as? [String: Any] else { return nil }
+        return (maps["distance_unit"] as? String).flatMap(Self.init)
+    }
+
+    func value(km: Double) -> Double { self == .km ? km : km / 1.609344 }
+}
+
 final class DawarichProbe {
     private let lock = NSLock()
     private var task: URLSessionDataTask?
     private var cancelled = false
+    private var unit: DawarichDistanceUnit?
+
+    // The account's distance setting, known once its probe completes.
+    var distanceUnit: DawarichDistanceUnit? {
+        get { lock.lock(); defer { lock.unlock() }; return unit }
+        set { lock.lock(); defer { lock.unlock() }; unit = newValue }
+    }
 
     fileprivate func replace(with task: URLSessionDataTask) {
         lock.lock()
@@ -146,6 +174,7 @@ struct DawarichServer: Equatable {
             }
             let accountTask = session.dataTask(with: self.request(path: "/api/v1/users/me", headers: headers)) { data, response, error in
                 let account = Self.accountEmail(data, response: response, error: error)
+                probe.distanceUnit = .account(data, response: response, error: error)
                 completion(.dawarich(version: version, authenticated: true, account: account), false)
                 session.finishTasksAndInvalidate()
             }

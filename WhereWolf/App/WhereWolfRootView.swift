@@ -16,6 +16,8 @@ struct WhereWolfRootView: View {
     private struct HistoryCameraFocus: Equatable {
         let center: ReplayCoordinate?
         let navigation: Int
+        // Letting go of an opened place moves the map even when the needle's new fix is where its last one was.
+        let heldPlace: HistoryPinnedPlace?
     }
 
     @State private var sceneID = UUID()
@@ -119,10 +121,11 @@ struct WhereWolfRootView: View {
             if follows, history.isBrowsing { history.returnToLive() }
         }
         .onChange(of: history.rollUpLiveRequest) { _, _ in returnToLive() }
-        .onChange(of: HistoryCameraFocus(center: history.cameraCenter, navigation: history.rulerNavigationRevision)) { previous, focus in
+        .onChange(of: HistoryCameraFocus(center: history.cameraCenter, navigation: history.rulerNavigationRevision,
+                                               heldPlace: history.holdsPlace ? history.pinnedPlace : nil)) { previous, focus in
             // Shelf navigation supplies an explicit native flight; an outer camera write would jump ahead of it.
             guard previous.navigation == focus.navigation else { return }
-            focusHistoryPosition(focus.center, from: previous.center)
+            focusHistoryPosition(focus.center, from: previous.heldPlace.map { ReplayCoordinate($0.coordinate) } ?? previous.center)
         }
         .onChange(of: history.rulerHold != nil) { _, holding in
             // Starting a gesture recaptures the camera; changing the persistent scale alone must not.
@@ -135,13 +138,19 @@ struct WhereWolfRootView: View {
             replayCameraAction &+= 1
         }
         .onChange(of: history.rulerNavigationRevision) { _, _ in
-            guard selection == 0 else { return }
+            guard selection == 0, !history.holdsPlace else { return }
             if replayCameraFree, !replayOverview, history.rulerZoom == nil {
                 replayCameraDistance = drawerGeometry.readMap?()?.camera.centerCoordinateDistance ?? replayCameraDistance
             }
             replayCameraFree = false
             replayOverview = false
             replayNavigationAction &+= 1
+        }
+        .onChange(of: history.isPlaying) { _, playing in
+            guard playing, history.holdsPlace else { return }
+            history.releasePlace()
+            replayCameraFree = false
+            replayCameraAction &+= 1
         }
         .onChange(of: bridge.tripInProgress) { _, _ in
             tripRevision = nil
@@ -297,7 +306,8 @@ struct WhereWolfRootView: View {
                     DawarichHistoryClient.supports(version: $0)
                 } ?? false)
             }
-            .id(connection?.id ?? "preview")
+            // Prepared text carries its unit, so another unit rebuilds the page.
+            .id((connection?.id ?? "preview") + bridge.dawarichDistanceUnit.rawValue)
         }
     }
 
@@ -307,6 +317,11 @@ struct WhereWolfRootView: View {
         replayCameraFree = false
         replayOverview = false
         history.navigate(to: request, waitForServer: waitForServer)
+        // The place is known at once, while its visit's day may still be loading and its nearest fix lies on the way there.
+        if let place = request.place {
+            replayCameraFree = true
+            camera = .camera(MapCamera(centerCoordinate: place.coordinate, distance: 1_200))
+        }
         // The ruler names the moment, so the drawer opens with it.
         drawerGeometry.settle?(true)
     }
@@ -399,12 +414,13 @@ struct WhereWolfRootView: View {
                                 recenterAction: recenterRequest,
                                 selected: selected,
                                 selectedTitle: "Recorded point",
+                                place: mapTab == 0 ? history.pinnedPlace : nil,
                                 scenePhase: scenePhase, pageActive: selection < 2,
                                 trackingEnabled: bridge.trackingEnabled,
                                 onCameraChange: cameraChanged, onInteraction: stopFollowing,
                                 onRotationChange: { mapRotated = $0 },
                                 onRulerCameraRestore: { restored, base in
-            guard !rulerOwnsCamera, mapTab == 0 else { return }
+            guard !rulerOwnsCamera, mapTab == 0, !history.holdsPlace else { return }
             if history.isBrowsing {
                 replayCameraDistance = base
                 if !replayOverview { camera = .camera(restored) }
@@ -531,6 +547,7 @@ struct WhereWolfRootView: View {
     private func locationButtonPressed() {
         if mapTab == 0, history.isBrowsing {
             history.stopRollUp()
+            history.releasePlace()
             let overview = locationButtonShowsOverview
             if replayCameraFree, !overview, history.rulerZoom == nil, let map = drawerGeometry.readMap?() {
                 replayCameraDistance = map.camera.centerCoordinateDistance
@@ -598,7 +615,7 @@ struct WhereWolfRootView: View {
     }
 
     private func focusHistoryPosition(_ position: ReplayCoordinate?, from previous: ReplayCoordinate? = nil) {
-        guard selection == 0, history.isBrowsing, !replayOverview,
+        guard selection == 0, history.isBrowsing, !replayOverview, !history.holdsPlace,
               let coordinate = position?.coordinate else { return }
         if replayCameraFree {
             // Playback, including its final frame, must not recapture a manually moved camera.

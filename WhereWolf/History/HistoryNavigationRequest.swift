@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 // A photo opened from Insights, with the list it was paged in, so the Tracker's card reopens the same viewer.
@@ -21,13 +22,29 @@ struct HistoryPinnedPhoto: Equatable {
     }
 }
 
+// A place opened from Insights, marked on the Tracker map where the server has it.
+struct HistoryPinnedPlace: Equatable {
+    let name: String
+    let latitude: Double
+    let longitude: Double
+    var coordinate: CLLocationCoordinate2D { CLLocationCoordinate2D(latitude: latitude, longitude: longitude) }
+}
+
 struct HistoryNavigationRequest: Equatable, Identifiable {
     let id = UUID()
     let date: Date
     let interval: DateInterval?
     var photo: HistoryPinnedPhoto? = nil
+    var place: HistoryPinnedPlace? = nil
 
     static func moment(_ date: Date) -> Self { Self(date: date, interval: nil) }
+
+    // Without a location this is the visit's moment alone.
+    static func place(_ name: String, at coordinate: CLLocationCoordinate2D?, date: Date) -> Self {
+        Self(date: date, interval: nil, place: coordinate.map {
+            HistoryPinnedPlace(name: name, latitude: $0.latitude, longitude: $0.longitude)
+        })
+    }
 
     static func photo(_ pin: HistoryPinnedPhoto) -> Self? {
         pin.photo.date.map { Self(date: $0, interval: nil, photo: pin) }

@@ -93,7 +93,8 @@ tap Use This Server. With Dawarich connected:
 
 - the ruler reaches back to your first day on the server, downloading days as you look at them;
 - places and confirmed visits from Dawarich name your stops;
-- an **Insights** tab shows your years: distance, active days, countries, cities, places, photos and digests.
+- an **Insights** tab shows your years: distance, active days, countries, cities, places, photos and digests,
+  in the distance unit you chose in Dawarich. Tap a place to see it on the map.
 
 WhereWolf only reads this from your server. Settings → History & Replay shows what is saved on the phone and clears it.
 

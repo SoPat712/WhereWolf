@@ -652,6 +652,13 @@ these rules exist because the obvious alternative failed.
   iOS 17 and Reduce Motion cross-dissolve, with a downward drag that moves the page and fades the backdrop.
   Dawarich serves one preview per photo, so pages decode the cached thumbnail bytes off the main thread through
   `InsightsPhotoLibrary`, which keeps five decoded images; the viewer adds no request. Videos show their still.
+  Distances are requested and kept in kilometers and shown in the account's own unit, read from the `users/me`
+  answer the server check already loads (`DawarichDistanceUnit`). The last answer is kept in defaults for offline use
+  and dropped with its server; without one the phone's region decides. A place or visit request carries a
+  `HistoryPinnedPlace` when the server has its location: the Tracker centers on it at once and marks it with a red
+  pin, and `holdsPlace` keeps the camera there while the visit's day loads, until the needle moves, playback starts or
+  the location button is pressed. Letting go returns the camera to the needle even when its fix did not move, as
+  between the two ends of a stay. The pin lasts as long as a pinned photo does.
   Show on Map dismisses, then sends a request carrying the `HistoryPinnedPhoto`. Every Insights jump opens the
   drawer, after the bar handoff when it starts on a native page, so the ruler names the moment; while the
   model's `navigationPending` waits on that moment's history the map shows a "Loading this moment…" capsule,

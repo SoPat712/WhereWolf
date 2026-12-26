@@ -6,8 +6,50 @@ import Observation
 
 final class DawarichInsightsTests: XCTestCase {
     private var directories: [URL] = []
+    private var savedUnit: String?
+
+    override func setUp() {
+        super.setUp()
+        savedUnit = UserDefaults.standard.string(forKey: DawarichDistanceUnit.defaultsKey)
+        UserDefaults.standard.set("km", forKey: DawarichDistanceUnit.defaultsKey)
+    }
+
+    func testDistancesFollowTheServersUnitWhateverUnitTheAnswerUses() throws {
+        XCTAssertEqual(DawarichInsights.distanceText(160.9344), "160.9 km")
+        UserDefaults.standard.set("mi", forKey: DawarichDistanceUnit.defaultsKey)
+        XCTAssertEqual(DawarichInsights.distanceText(160.9344), "100 mi")
+        for (value, unit) in [("160.9344", "km"), ("100", "mi")] {
+            let overview = try JSONDecoder().decode(DawarichInsights.Overview.self,
+                from: Data(#"{"year":2025,"totals":{"totalDistance":\#(value),"distanceUnit":"\#(unit)"}}"#.utf8))
+            XCTAssertEqual(overview.stats.first { $0.title == "Distance" }?.value, "100 mi")
+        }
+        UserDefaults.standard.removeObject(forKey: DawarichDistanceUnit.defaultsKey)
+        XCTAssertEqual(DawarichDistanceUnit.current, Locale.current.measurementSystem == .metric ? .km : .mi)
+    }
+
+    func testPlacesAndVisitsOpenTheTrackerAtTheirLocation() throws {
+        let places = #"[{"id":1,"name":"Example Library","latitude":"45.5","longitude":"-122.6"}]"#
+        let visits = #"""
+        [{"id":1,"name":"Example Library","place_id":1,"status":"confirmed","started_at":"2025-06-02T10:00:00Z","ended_at":"2025-06-02T11:00:00Z","duration":60,"center":null},
+         {"id":2,"name":"Sample Park","status":"confirmed","started_at":"2025-06-03T10:00:00Z","ended_at":"2025-06-03T10:30:00Z","duration":30,"center":{"latitude":45.6,"longitude":-122.7}},
+         {"id":3,"name":"Nowhere","status":"confirmed","started_at":"2025-06-04T10:00:00Z","ended_at":"2025-06-04T10:10:00Z","duration":10,"place":{"id":9,"name":"Nowhere","latitude":null,"longitude":"x"}}]
+        """#
+        var snapshot = DawarichInsights.Snapshot()
+        snapshot.places = try JSONDecoder().decode([DawarichInsights.Place].self, from: Data(places.utf8))
+        snapshot.visits = try JSONDecoder().decode([DawarichInsights.Visit].self, from: Data(visits.utf8))
+        snapshot.prepare()
+        let requests = try snapshot.topPlaces.map { try XCTUnwrap($0.navigationRequest) }
+        XCTAssertEqual(requests.map(\.place), [
+            .init(name: "Example Library", latitude: 45.5, longitude: -122.6),
+            .init(name: "Sample Park", latitude: 45.6, longitude: -122.7), nil])
+        let visit = { id in try XCTUnwrap(snapshot.visits.first { $0.id == id }) }
+        XCTAssertEqual(requests[0].date, try visit(1).date)
+        XCTAssertEqual(try visit(2).navigationRequest?.place?.name, "Sample Park")
+        XCTAssertNotNil(try visit(3).navigationRequest, "A visit without a location still opens its moment")
+    }
 
     override func tearDown() {
+        UserDefaults.standard.set(savedUnit, forKey: DawarichDistanceUnit.defaultsKey)
         InsightsTestProtocol.handler = nil
         for directory in directories { try? FileManager.default.removeItem(at: directory) }
         directories.removeAll()

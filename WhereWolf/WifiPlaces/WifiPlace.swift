@@ -145,6 +145,11 @@ struct WifiPlace: Identifiable, Equatable {
 
     static func distanceLabel(_ meters: Double) -> String {
         guard meters.isFinite else { return "–" }
+        if Locale.current.measurementSystem != .metric {
+            let feet = meters * 3.280_84
+            if feet < 1_000 { return "\(Int((feet / 10).rounded()) * 10) ft" }
+            return "\((meters / 1609.344).formatted(.number.precision(.fractionLength(0...1)))) mi"
+        }
         if meters < 1000 { return "\(Int(meters.rounded())) m" }
         return "\((meters / 1000).formatted(.number.precision(.fractionLength(0...1)))) km"
     }

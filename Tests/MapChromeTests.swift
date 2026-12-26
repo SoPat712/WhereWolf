@@ -87,6 +87,31 @@ final class MapChromeTests: XCTestCase {
         }
     }
 
+    func testOpenedPlaceIsMarkedAndCenteredBesideTheReplayMarker() async throws {
+        try await withMap { surface, coordinator, map in
+            var surface = surface
+            let place = HistoryPinnedPlace(name: "Example Garden", latitude: 45.6, longitude: -122.4)
+            surface.place = place
+            surface.replayFollowing = false
+            surface.replayOverview = false
+            surface.position = .camera(MapCamera(centerCoordinate: place.coordinate, distance: 1_200))
+            coordinator.update(surface, animated: false)
+            let pins = map.annotations.compactMap { $0 as? PlaceAnnotation }
+            XCTAssertEqual(pins.map(\.place), [place])
+            XCTAssertEqual(map.annotations.filter { $0 is MKPointAnnotation }.count, 1)
+            let point = map.convert(place.coordinate, toPointTo: map)
+            XCTAssertTrue(NativeMapSurface.replayClearRect(on: map).contains(point))
+            let view = try XCTUnwrap(coordinator.mapView(map, viewFor: pins[0]) as? MKMarkerAnnotationView)
+            XCTAssertEqual(view.accessibilityLabel, "Example Garden")
+            surface.replayPosition += 1
+            coordinator.update(surface, animated: false)
+            XCTAssertTrue(map.annotations.contains { $0 === pins[0] }, "The replay marker moves without redrawing the pin")
+            surface.place = nil
+            coordinator.update(surface, animated: false)
+            XCTAssertFalse(map.annotations.contains { $0 is PlaceAnnotation })
+        }
+    }
+
     func testFollowingAReplayPoseWritesTheCameraWithoutCountingAsRouteMotion() async throws {
         try await withMap { surface, coordinator, map in
             var surface = surface

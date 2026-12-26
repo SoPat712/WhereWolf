@@ -132,6 +132,10 @@ final class HistoryPlaybackModel {
     private(set) var highlightedTrip: ClosedRange<Date>?
     // The photo opened from Insights, shown as a card on the Tracker map until Live, a trip or other navigation.
     private(set) var pinnedPhoto: HistoryPinnedPhoto?
+    // The place opened from Insights, marked on the map for as long.
+    private(set) var pinnedPlace: HistoryPinnedPlace?
+    // The map stays on that place until the needle is moved or played.
+    var holdsPlace: Bool { navigationRequest?.place != nil }
     // Live from history first rolls the marker up the recorded track to now when the stretch reads well: the map
     // fits it, then the marker runs it and shrinks into the live dot. Presentation only, observed per phase.
     struct RollUp: Equatable {
@@ -1425,6 +1429,7 @@ final class HistoryPlaybackModel {
         pause()
         highlightedTrip = nil
         pinnedPhoto = nil
+        pinnedPlace = nil
         pendingPlay = false
         rulerStep = 1
         isBrowsing = false
@@ -1620,6 +1625,7 @@ final class HistoryPlaybackModel {
         navigationWaitsForServer = waitForServer
         highlightedTrip = nil
         pinnedPhoto = request.photo
+        pinnedPlace = request.place
         pause()
         if !applyNavigationRequest() { reload() }
     }
@@ -1689,10 +1695,12 @@ final class HistoryPlaybackModel {
     }
 
     func unpinPhoto() { pinnedPhoto = nil }
+    func releasePlace() { if holdsPlace { cancelNavigationRequest() } }
 
     func showTrip(_ trip: ClosedRange<Date>) {
         cancelNavigationRequest()
         pinnedPhoto = nil
+        pinnedPlace = nil
         highlightedTrip = trip
         goTo(trip.lowerBound)
     }

@@ -407,6 +407,18 @@ private final class AttributionMapView: MKMapView {
     }
 }
 
+// A place opened from Insights. Kept apart from the replay marker, which moves and lies in the trail's layers.
+final class PlaceAnnotation: NSObject, MKAnnotation {
+    let place: HistoryPinnedPlace
+    let coordinate: CLLocationCoordinate2D
+    var title: String? { place.name }
+
+    init(_ place: HistoryPinnedPlace) {
+        self.place = place
+        coordinate = place.coordinate
+    }
+}
+
 struct NativeMapSurface: UIViewRepresentable {
     var position: MapCameraPosition
     var mapType: MKMapType
@@ -449,6 +461,7 @@ struct NativeMapSurface: UIViewRepresentable {
     var recenterAction = 0
     var selected: CLLocationCoordinate2D?
     var selectedTitle: String
+    var place: HistoryPinnedPlace? = nil
     // An inactive scene is still on screen, as when sliding up to the app switcher.
     var scenePhase: ScenePhase
     var sceneVisible: Bool { scenePhase != .background }
@@ -776,6 +789,7 @@ struct NativeMapSurface: UIViewRepresentable {
         }
 #endif
         private var selectedPoint: MKPointAnnotation?
+        private var placeAnnotation: PlaceAnnotation?
         private var selectedIsReplay = false
         // An opened trip's marker travels in with the flight from where it was: the last trip's marker, or the live
         // location, where it grows out of the dot.
@@ -1013,6 +1027,7 @@ struct NativeMapSurface: UIViewRepresentable {
             if historyWindowChanged { finishReplayArrivals(on: map) }
             updateOverlays(map, forNavigation: routeNavigation && !hasMapContact && !interacting)
             updateSelection(map)
+            updatePlace(map)
             observeGestures(in: map)
             if publication, !navigation {
                 // The same time has new source indices and a new points-per-bar normalization.
@@ -1310,6 +1325,13 @@ struct NativeMapSurface: UIViewRepresentable {
             }
             replayCoverageExpiry = work
             DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - CACurrentMediaTime()), execute: work)
+        }
+
+        private func updatePlace(_ map: MKMapView) {
+            guard placeAnnotation?.place != parent.place else { return }
+            if let placeAnnotation { map.removeAnnotation(placeAnnotation) }
+            placeAnnotation = parent.place.map(PlaceAnnotation.init)
+            if let placeAnnotation { map.addAnnotation(placeAnnotation) }
         }
 
         private func updateSelection(_ map: MKMapView) {
@@ -2996,6 +3018,20 @@ struct NativeMapSurface: UIViewRepresentable {
                 view.presentedCenter = nil
                 view.annotation = annotation
                 view.accessibilityIdentifier = "wherewolf.map.user-location"
+                return view
+            }
+            if let annotation = annotation as? PlaceAnnotation {
+                let view = mapView.dequeueReusableAnnotationView(withIdentifier: "Place") as? MKMarkerAnnotationView
+                    ?? MKMarkerAnnotationView(annotation: annotation, reuseIdentifier: "Place")
+                view.annotation = annotation
+                view.markerTintColor = .systemRed
+                view.glyphImage = UIImage(systemName: "mappin")
+                view.titleVisibility = .visible
+                view.displayPriority = .required
+                view.canShowCallout = false
+                view.isAccessibilityElement = true
+                view.accessibilityLabel = annotation.place.name
+                view.accessibilityIdentifier = "wherewolf.map.place"
                 return view
             }
             if parent.replayRoute != nil {

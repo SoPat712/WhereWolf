@@ -193,6 +193,8 @@ final class GLManagerBridge {
     private(set) var destinationSet = false
     private(set) var dawarich: DawarichStatus = .unknown
     private(set) var dawarichConfigurationRevision = 0
+    // The server's own setting once it has answered, otherwise the phone's region.
+    private(set) var dawarichDistanceUnit = DawarichDistanceUnit.current
     private(set) var speedUnit = "MPH"
     private(set) var lastSentText = "–"
     private(set) var sendHistory: [SendStatusEntry] = []
@@ -409,6 +411,10 @@ final class GLManagerBridge {
             DispatchQueue.main.async {
                 guard let self, self.dawarichProbeID == probeID else { return }
                 self.dawarich = status == .notDawarich && !rejected ? authenticated ?? status : status
+                if let unit = self.dawarichProbe?.distanceUnit {
+                    UserDefaults.standard.set(unit.rawValue, forKey: DawarichDistanceUnit.defaultsKey)
+                    self.dawarichDistanceUnit = unit
+                }
                 self.dawarichProbe = nil
                 ServerHistoryStore.shared.configure(endpoint: endpoint, token: token, headers: headers,
                     status: rejected ? .dawarich(version: nil, authenticated: false, account: nil) : status)
@@ -433,6 +439,11 @@ final class GLManagerBridge {
         let server = Self.dawarichDestination(gl)
         let headers = gl.customHTTPHeaders ?? [:]
         guard server != dawarichServer || headers != dawarichHeaders else { return }
+        // Another server or account has its own unit. The first check after launch is not a change.
+        if dawarichServer != nil {
+            UserDefaults.standard.removeObject(forKey: DawarichDistanceUnit.defaultsKey)
+            dawarichDistanceUnit = .current
+        }
         dawarichServer = server
         dawarichHeaders = headers
         dawarichProbeID = UUID()

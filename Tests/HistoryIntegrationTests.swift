@@ -180,6 +180,34 @@ final class HistoryIntegrationTests: XCTestCase {
         XCTAssertNil(model.navigationRequest)
     }
 
+    func testPlaceHoldsTheMapWhileItsDayLoadsUntilTheNeedleMoves() async {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        await apply(snapshot(), to: model)
+        let request = HistoryNavigationRequest.place("Example Garden", at: .init(latitude: 45.5, longitude: -122.6),
+                                                     date: old.addingTimeInterval(3_650))
+        model.navigate(to: request)
+        XCTAssertEqual(model.pinnedPlace, request.place)
+        XCTAssertTrue(model.holdsPlace)
+        await apply(snapshot(loaded: true), to: model)
+        XCTAssertEqual(model.selectedPoint?.id, -2)
+        XCTAssertTrue(model.holdsPlace, "Reaching the visit's moment is not the user moving away")
+        model.scrub(pointAt: 0)
+        XCTAssertFalse(model.holdsPlace)
+        XCTAssertEqual(model.pinnedPlace, request.place, "Its pin stays while browsing")
+        model.navigate(to: request)
+        model.releasePlace()
+        XCTAssertFalse(model.holdsPlace)
+        XCTAssertNotNil(model.pinnedPlace)
+        model.navigate(to: .moment(old))
+        XCTAssertNil(model.pinnedPlace)
+        model.navigate(to: request)
+        model.returnToLive()
+        XCTAssertNil(model.pinnedPlace)
+        XCTAssertFalse(model.holdsPlace)
+    }
+
     func testInsightsWaitsForInitialServerIndexBeforeSelectingAnOldMoment() async {
         let model = model()
         model.setConsumerActive(true)

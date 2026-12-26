@@ -293,6 +293,38 @@ final class DawarichServerTests: XCTestCase {
         XCTAssertTrue(result == .dawarich(version: "1.2.3", authenticated: true, account: email))
     }
 
+    func testAccountUnitIsReadFromItsMapSettings() throws {
+        func unit(_ text: String, status: Int = 200) -> DawarichDistanceUnit? {
+            let response = HTTPURLResponse(url: URL(string: "https://wherewolf.test")!, statusCode: status, httpVersion: nil, headerFields: nil)
+            return .account(Data(text.utf8), response: response, error: nil)
+        }
+        XCTAssertEqual(unit(#"{"user":{"settings":{"maps":{"distance_unit":"mi"}}}}"#), .mi)
+        XCTAssertEqual(unit(#"{"user":{"settings":{"maps":{"distance_unit":"km"}}}}"#), .km)
+        XCTAssertNil(unit(#"{"user":{"settings":{"maps":{"distance_unit":"mi"}}}}"#, status: 401))
+        for text in ["{", "{}", #"{"user":{"settings":{"maps":null}}}"#, #"{"user":{"settings":{"maps":{"distance_unit":"leagues"}}}}"#] {
+            XCTAssertNil(unit(text), text)
+        }
+    }
+
+    @MainActor func testServerUnitIsKeptThroughFailedChecksAndDroppedWithItsServer() async throws {
+        try await withAuthenticatedBridge { bridge, sceneID, probe in
+            let phone: DawarichDistanceUnit = Locale.current.measurementSystem == .metric ? .km : .mi
+            let other: DawarichDistanceUnit = phone == .km ? .mi : .km
+            bridge.setSceneActive(true, id: sceneID)
+            probe.probe?.distanceUnit = other
+            try await probe.complete(.dawarich(version: "1.2.3", authenticated: true, account: nil))
+            XCTAssertEqual(bridge.dawarichDistanceUnit, other)
+            XCTAssertEqual(DawarichDistanceUnit.current, other)
+            bridge.setSceneActive(false, id: sceneID)
+            bridge.setSceneActive(true, id: sceneID)
+            try await probe.complete(.notDawarich)
+            XCTAssertEqual(bridge.dawarichDistanceUnit, other, "An unanswered check keeps the last known unit")
+            XCTAssertTrue(GLManager.shared().saveNewAPIEndpoint(self.endpoint(queryKey: false), andAccessToken: "replacement-fixture"))
+            bridge.refreshDawarich()
+            XCTAssertEqual(bridge.dawarichDistanceUnit, phone)
+        }
+    }
+
     func testAccountHTTPFailuresKeepDawarichStatus() async throws {
         for status in [401, 500] {
             let result = try await probe(headers: authenticatedHealth, accountStatus: status, accountData: userData(email: email),
@@ -687,6 +719,7 @@ private extension URLSessionConfiguration {
 
 private final class DawarichBridgeProbe {
     private(set) var requests = 0
+    private(set) var probe: DawarichProbe?
     private var completion: ((DawarichStatus, Bool) -> Void)?
 
     func start(_ server: DawarichServer, _ headers: [String: String],
@@ -694,7 +727,9 @@ private final class DawarichBridgeProbe {
         XCTAssertEqual(server.root.host, "wherewolf.test")
         requests += 1
         self.completion = completion
-        return DawarichProbe()
+        let probe = DawarichProbe()
+        self.probe = probe
+        return probe
     }
 
     @MainActor func complete(_ status: DawarichStatus, rejected: Bool = false) async throws {

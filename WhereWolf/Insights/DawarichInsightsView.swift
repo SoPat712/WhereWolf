@@ -162,7 +162,7 @@ struct DawarichInsightsView: View {
         let snapshot = model.snapshot
         if let km = snapshot.distanceKm {
             let change = snapshot.comparison?.distanceChangePercent
-            let card = InsightsDistanceCard(value: DawarichInsights.number(km), unit: snapshot.overview?.totals?.distanceUnit ?? "km",
+            let card = InsightsDistanceCard(value: DawarichInsights.number(DawarichInsights.distanceValue(km)), unit: DawarichInsights.distanceUnit.rawValue,
                 change: change.flatMap { $0 == 0 ? nil : InsightsDistanceCard.signed($0) + "%" }, positive: (change ?? 0) > 0, line: totalsLine)
             if snapshot.sections.contains("digest") {
                 NavigationLink(value: DawarichInsights.Detail.digest) { card }
@@ -174,7 +174,7 @@ struct DawarichInsightsView: View {
             statRow(Self.tiles(snapshot))
         } else if model.state(for: .overview).isPending {
             Group {
-                InsightsDistanceCard(value: "12,450", unit: "km", change: "+24%", positive: true, line: "Loading your year in motion.")
+                InsightsDistanceCard(value: "12,450", unit: DawarichInsights.distanceUnit.rawValue, change: "+24%", positive: true, line: "Loading your year in motion.")
                 statRow(Self.placeholderTiles)
             }
             .modifier(InsightsLoading(section: .overview))
@@ -331,8 +331,8 @@ struct DawarichInsightsView: View {
         let content = InsightsPlaceTile(place: place, rank: rank)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(place.accessibilityLabel)
-        if let latest = place.latest {
-            Button { onNavigate(.moment(latest)) } label: { content }
+        if let request = place.navigationRequest {
+            Button { onNavigate(request) } label: { content }
                 .buttonStyle(.plain).accessibilityHint("Shows your latest visit in Tracker")
         } else {
             NavigationLink(value: DawarichInsights.Detail.places) { content }.buttonStyle(.plain)
@@ -844,9 +844,9 @@ private struct InsightsMonthGrid: View {
             }
             .lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(km.map { DawarichInsights.number($0.rounded()) } ?? "—").font(.callout.weight(.semibold)).monospacedDigit()
+                Text(km.map { DawarichInsights.number(DawarichInsights.distanceValue($0).rounded()) } ?? "—").font(.callout.weight(.semibold)).monospacedDigit()
                     .foregroundStyle(km == nil ? Color.secondary : Color.primary)
-                if km != nil { Text("km").font(.caption2).foregroundStyle(.secondary) }
+                if km != nil { Text(DawarichInsights.distanceUnit.rawValue).font(.caption2).foregroundStyle(.secondary) }
             }
             .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 3)
             GeometryReader { geometry in
@@ -1213,9 +1213,9 @@ struct InsightsMonthChart: View {
                                                    : month.date.formatted(.dateTime.month(.wide)))
                             .font(.caption.weight(.semibold)).textCase(.uppercase).kerning(0.4).foregroundStyle(.secondary)
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(DawarichInsights.number(month.meters / 1_000))
+                            Text(DawarichInsights.number(DawarichInsights.distanceValue(month.meters / 1_000)))
                                 .font(.system(.title, design: .rounded, weight: .bold)).monospacedDigit().foregroundStyle(.primary)
-                            Text("km").font(.subheadline).foregroundStyle(.secondary)
+                            Text(DawarichInsights.distanceUnit.rawValue).font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -1241,7 +1241,7 @@ struct InsightsMonthChart: View {
     // Split out of body: as one expression the chart exceeded the type checker's time limit.
     private var chart: some View {
         Chart(validMonths) { month in
-            BarMark(x: .value("Month", Double(month.month)), y: .value("Distance (km)", month.meters / 1_000), width: .ratio(0.62))
+            BarMark(x: .value("Month", Double(month.month)), y: .value("Distance", DawarichInsights.distanceValue(month.meters / 1_000)), width: .ratio(0.62))
                 .foregroundStyle(barColor(month))
                 .cornerRadius(3)
                 .accessibilityLabel(month.title)
@@ -1542,7 +1542,7 @@ private struct InsightsDetailView: View {
             Section("Top places by time") {
                 ForEach(Array(places.enumerated()), id: \.element.id) { index, place in
                     Button {
-                        if let latest = place.latest { onNavigate(.moment(latest)) }
+                        if let request = place.navigationRequest { onNavigate(request) }
                     } label: {
                         HStack(spacing: 12) {
                             Text(String(index + 1)).font(.system(.subheadline, design: .rounded, weight: .semibold))
@@ -1566,7 +1566,7 @@ private struct InsightsDetailView: View {
                 Section {
                     ForEach(Array(visits)) { visit in
                         Button {
-                            if let date = visit.date { onNavigate(.moment(date)) }
+                            if let request = visit.navigationRequest { onNavigate(request) }
                         } label: {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -1640,8 +1640,8 @@ private struct DawarichDigestView: View {
                     .foregroundStyle(.secondary)
                     if let km = snapshot.distanceKm {
                         HStack(alignment: .firstTextBaseline, spacing: 5) {
-                            Text(DawarichInsights.number(km)).font(.system(.largeTitle, design: .rounded, weight: .medium)).monospacedDigit()
-                            Text("km").font(.title3).foregroundStyle(.secondary)
+                            Text(DawarichInsights.number(DawarichInsights.distanceValue(km))).font(.system(.largeTitle, design: .rounded, weight: .medium)).monospacedDigit()
+                            Text(DawarichInsights.distanceUnit.rawValue).font(.title3).foregroundStyle(.secondary)
                         }
                         .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 6)
                     }

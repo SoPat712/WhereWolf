@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 // Only the presentation fields are decoded; server coordinates never enter replay or uploads here.
@@ -11,6 +12,8 @@ enum DawarichInsights {
         struct Totals: Decodable {
             let totalDistance: Double?
             let distanceUnit: String?
+            // Requests ask for km; a server that answers in miles anyway is converted.
+            var km: Double? { totalDistance.map { distanceUnit == "mi" ? $0 * 1.609344 : $0 } }
             let countriesCount: Int?
             let citiesCount: Int?
             let countriesList: [String]?
@@ -26,8 +29,8 @@ enum DawarichInsights {
         }
         var stats: [Stat] {
             var result: [Stat] = []
-            if let distance = totals?.totalDistance, distance > 0 {
-                result.append(Stat(title: "Distance", value: distanceText(distance, unit: totals?.distanceUnit ?? "km")))
+            if let distance = totals?.km, distance > 0 {
+                result.append(Stat(title: "Distance", value: distanceText(distance)))
             }
             result += [Stat.count("Active Days", activityHeatmap?.activeDays),
                        Stat.count("Countries", totals?.countriesCount), Stat.count("Cities", totals?.citiesCount),
@@ -197,6 +200,9 @@ enum DawarichInsights {
         let name: String
         let archived: Bool?
         let visits_count: Int?
+        var latitude: Value? = nil
+        var longitude: Value? = nil
+        var coordinate: CLLocationCoordinate2D? { DawarichInsights.coordinate(latitude, longitude) }
     }
     struct Visit: Decodable, Identifiable {
         let id: Int
@@ -208,7 +214,22 @@ enum DawarichInsights {
         let ended_at: String
         let duration: Double
         let place: Reference?
-        struct Reference: Decodable { let id: Int?; let name: String? }
+        var center: Value? = nil
+        struct Reference: Decodable {
+            let id: Int?
+            let name: String?
+            var latitude: Value? = nil
+            var longitude: Value? = nil
+        }
+        // The place's pin, or the middle of the visit's points when it has none.
+        var coordinate: CLLocationCoordinate2D? {
+            if let found = DawarichInsights.coordinate(place?.latitude, place?.longitude) { return found }
+            guard case .object(let values)? = center else { return nil }
+            return DawarichInsights.coordinate(values["latitude"], values["longitude"])
+        }
+        var navigationRequest: HistoryNavigationRequest? {
+            date.map { .place(title, at: coordinate, date: $0) }
+        }
         var date: Date? { parseDate(started_at) }
         var title: String { display_name ?? name }
     }
@@ -298,6 +319,11 @@ enum DawarichInsights {
     }
 
     // These objects are intentionally open in the spec. Keep their hierarchy and literal units.
+    static func coordinate(_ latitude: Value?, _ longitude: Value?) -> CLLocationCoordinate2D? {
+        guard let latitude = latitude?.double, let longitude = longitude?.double else { return nil }
+        let coordinate = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+        return CLLocationCoordinate2DIsValid(coordinate) ? coordinate : nil
+    }
     enum Value: Decodable {
         case number(Double), string(String), bool(Bool), array([Value]), object([String: Value]), null
         init(from decoder: Decoder) throws {
@@ -308,6 +334,14 @@ enum DawarichInsights {
             else if let v = try? value.decode(Bool.self) { self = .bool(v) }
             else if let v = try? value.decode([Value].self) { self = .array(v) }
             else { self = .object(try value.decode([String: Value].self)) }
+        }
+        // Rails writes decimals as text.
+        var double: Double? {
+            switch self {
+            case .number(let value): return value
+            case .string(let text): return Double(text)
+            default: return nil
+            }
         }
         var rows: [Stat] { rows(prefix: "", percentages: false) }
         var percentageRows: [Stat] { rows(prefix: "", percentages: true) }
@@ -391,6 +425,8 @@ enum DawarichInsights {
         let minutes: Double
         let visits: Int
         var latest: Date? = nil
+        var coordinate: CLLocationCoordinate2D? = nil
+        var navigationRequest: HistoryNavigationRequest? { latest.map { .place(name, at: coordinate, date: $0) } }
         var accessibilityLabel: String { "\(name), \(DawarichInsights.duration(minutes)), \(visits) \(visits == 1 ? "visit" : "visits")" }
     }
     struct YearDistance: Identifiable, Equatable {
@@ -564,8 +600,8 @@ enum DawarichInsights {
         }
         var heroStats: [Stat] {
             var result: [Stat] = []
-            if let distance = overview?.totals?.totalDistance, distance.isFinite, distance >= 0 {
-                result.append(Stat(title: "Distance", value: distanceText(distance, unit: overview?.totals?.distanceUnit ?? "km")))
+            if let distance = overview?.totals?.km, distance.isFinite, distance >= 0 {
+                result.append(Stat(title: "Distance", value: distanceText(distance)))
             } else if let meters = digest?.distance?.meters, meters.isFinite, meters >= 0 {
                 result.append(Stat(title: "Distance", value: distanceText(meters / 1_000)))
             }
@@ -582,19 +618,21 @@ enum DawarichInsights {
         }
         private func makeTopPlaces() -> [TopPlace] {
             let dates = DateParser()
-            let names = Dictionary(places.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+            let known = Dictionary(places.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let groups = Dictionary(grouping: visits.filter { $0.status != "declined" && $0.duration > 0 }) {
                 ($0.place_id ?? $0.place?.id).map(String.init) ?? "name:" + $0.title
             }
             return groups.map { key, visits in
                 let first = visits[0]
-                let name = (first.place_id ?? first.place?.id).flatMap { names[$0] } ?? first.place?.name ?? first.title
+                let place = (first.place_id ?? first.place?.id).flatMap { known[$0] }
+                let name = place?.name ?? first.place?.name ?? first.title
                 return TopPlace(id: key, name: name, minutes: visits.reduce(0) { $0 + $1.duration }, visits: visits.count,
-                                latest: visits.compactMap { dates.parse($0.started_at) }.max())
+                                latest: visits.compactMap { dates.parse($0.started_at) }.max(),
+                                coordinate: place?.coordinate ?? visits.lazy.compactMap(\.coordinate).first)
             }.sorted { $0.minutes == $1.minutes ? $0.id < $1.id : $0.minutes > $1.minutes }
         }
         var distanceKm: Double? {
-            if let distance = overview?.totals?.totalDistance, distance.isFinite, distance >= 0 { return distance }
+            if let distance = overview?.totals?.km, distance.isFinite, distance >= 0 { return distance }
             if let meters = digest?.distance?.meters, meters.isFinite, meters >= 0 { return meters / 1_000 }
             return nil
         }
@@ -739,7 +777,10 @@ enum DawarichInsights {
 
     static func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...1))) }
     static func signed(_ value: Double) -> String { (value > 0 ? "+" : "") + number(value) }
-    static func distanceText(_ value: Double, unit: String = "km") -> String { number(value) + " " + unit }
+    // Distances stay in kilometers until they are shown, in the unit chosen on the server.
+    static var distanceUnit: DawarichDistanceUnit { .current }
+    static func distanceValue(_ km: Double) -> Double { distanceUnit.value(km: km) }
+    static func distanceText(_ km: Double) -> String { number(distanceValue(km)) + " " + distanceUnit.rawValue }
     static func duration(_ minutes: Double) -> String {
         let value = max(0, minutes)
         if value >= 1_440 { return number(value / 1_440) + " days" }
