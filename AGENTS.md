@@ -35,7 +35,9 @@ Machine-specific settings (signing team, device and simulator identifiers, serve
 repository. Keep them in untracked local config such as `.local-device/` or environment variables like
 `WHEREWOLF_SIMULATOR_UDID`.
 
-Commits: describe the change and its reason in plain words. No personal names, quotes, private identifiers, real
+Commits follow [Conventional Commits](https://www.conventionalcommits.org): `type(scope): summary`, with an optional
+scope and one of the types `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci`, `chore` or `revert`. Put `!`
+after the type or scope for a breaking change. The body says why, in plain words. No personal names, quotes, private identifiers, real
 location data or assistant attribution in code, comments, docs or commit messages.
 
 The app is named WhereWolf throughout: bundle identifiers (default `me.joshpatra.WhereWolf`),
@@ -223,6 +225,10 @@ with `.borderedProminent` /
 `.ultraThinMaterial` fallbacks.
 
 ## Writing
+
+The maintainer words the text people read: the site, README, store listing, app screens, errors and guides. When a
+change adds or rewords such text, list it in the pull request so it can be reviewed, and leave existing wording alone
+unless the behavior it describes changed.
 
 For documentation, comments, UI copy and prose reviews, keep API names,
 attribution, code examples, and technical caveats. Describe current behavior; remove stale progress notes and unsupported claims.
