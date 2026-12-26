@@ -226,10 +226,6 @@ with `.borderedProminent` /
 
 ## Writing
 
-The maintainer words the text people read: the site, README, store listing, app screens, errors and guides. When a
-change adds or rewords such text, list it in the pull request so it can be reviewed, and leave existing wording alone
-unless the behavior it describes changed.
-
 For documentation, comments, UI copy and prose reviews, keep API names,
 attribution, code examples, and technical caveats. Describe current behavior; remove stale progress notes and unsupported claims.
 Comments should explain constraints or decisions that the code does not show.
