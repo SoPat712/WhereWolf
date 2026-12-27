@@ -34,7 +34,7 @@ struct TripView: View {
             }
             .controlSize(.small)
             .padding(.horizontal, 16)
-            if !bridge.tripInProgress && !bridge.recentTrips.isEmpty {
+            if !bridge.tripInProgress && (!bridge.recentTrips.isEmpty || serverTripsSince != nil) {
                 recentTrips
                     .transition(.opacity)
             }
@@ -64,7 +64,7 @@ struct TripView: View {
             if let trip = shownTrip { shownTrip = nil; onShowTrip(trip) }
         }) { sheet in
             if sheet == .trips {
-                AllTripsView(trips: bridge.recentTrips, historyStart: historyStart) { trip in
+                AllTripsView(trips: bridge.recentTrips, historyStart: historyStart, serverSince: serverTripsSince) { trip in
                     shownTrip = trip
                     self.sheet = nil
                 }
@@ -215,6 +215,12 @@ struct TripView: View {
 
     // MARK: Recent trips
 
+    // The first day on the connected Dawarich server, or nil when it can't list trips.
+    private var serverTripsSince: Date? {
+        guard case .dawarich(let version?, true, _) = bridge.dawarich, DawarichHistoryClient.supports(version: version) else { return nil }
+        return ServerHistoryStore.shared.firstServerDay
+    }
+
     private var recentTrips: some View {
         let metric = Locale.current.measurementSystem == .metric
         let trips = Array(bridge.recentTrips.prefix(3))
@@ -224,24 +230,24 @@ struct TripView: View {
                     .foregroundStyle(.secondary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                if bridge.recentTrips.count > trips.count {
+                if bridge.recentTrips.count > trips.count || serverTripsSince != nil {
                     Button("See All") { sheet = .trips }
                         .accessibilityLabel("See All Trips")
                 }
             }
             .font(.footnote.weight(.semibold))
             .padding(.horizontal, 20)
-            VStack(spacing: 0) {
+            if !trips.isEmpty { VStack(spacing: 0) {
                 ForEach(trips) { trip in
                     if trip.id != trips.first?.id { Divider().padding(.leading, 58) }
-                    RecentTripButton(trip: trip, metric: metric, historyStart: historyStart, showsDay: true,
+                    RecentTripButton(row: TripRow(trip), metric: metric, historyStart: historyStart, showsDay: true,
                                      insets: EdgeInsets(top: 9, leading: 14, bottom: 9, trailing: 14)) {
                         onShowTrip(trip.start...trip.end)
                     }
                 }
             }
             .background(Color.drawerCard, in: RoundedRectangle(cornerRadius: DrawerMetrics.cardRadius, style: .continuous))
-            .padding(.horizontal, DrawerMetrics.cardInset)
+            .padding(.horizontal, DrawerMetrics.cardInset) }
         }
     }
 
@@ -292,8 +298,36 @@ private func tripModeIcon(_ symbol: String) -> some View {
     }
 }
 
+// One row of the trip list: a trip recorded here, or one the Dawarich server found in its points.
+struct TripRow: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let symbol: String
+    let start: Date
+    let end: Date
+    let distance: Double?
+    let fromServer: Bool
+
+    init(_ trip: TripSummary) {
+        id = "trip-\(trip.start.timeIntervalSince1970)"
+        name = TripModeStore.name(trip.mode); symbol = TripModeStore.symbol(trip.mode)
+        start = trip.start; end = trip.end; distance = trip.distance; fromServer = false
+    }
+
+    init(_ trip: DawarichTrip) {
+        id = "dawarich-\(trip.id)"
+        name = trip.name; symbol = trip.symbol
+        start = trip.start; end = trip.end; distance = trip.distance; fromServer = true
+    }
+
+    static func merged(recorded: [TripSummary], server: [DawarichTrip]) -> [TripRow] {
+        (recorded.map(TripRow.init) + server.filter { found in !recorded.contains { found.repeats($0) } }.map(TripRow.init))
+            .sorted { $0.start > $1.start }
+    }
+}
+
 private struct RecentTripButton: View {
-    let trip: TripSummary
+    let row: TripRow
     let metric: Bool
     let historyStart: Date?
     let showsDay: Bool
@@ -302,27 +336,36 @@ private struct RecentTripButton: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     // A trip that has left local history has nothing to show on the ruler.
-    private var available: Bool { historyStart.map { trip.end >= $0 } ?? true }
+    private var available: Bool { historyStart.map { row.end >= $0 } ?? true }
 
     var body: some View {
-        let when = showsDay ? TripFormat.day(trip.start) : trip.start.formatted(date: .omitted, time: .shortened)
+        let when = showsDay ? TripFormat.day(row.start) : row.start.formatted(date: .omitted, time: .shortened)
+        let title = [row.name, row.distance.map { TripFormat.distance($0, metric: metric) }].compactMap { $0 }.joined(separator: " · ")
         Button(action: action) {
             HStack(spacing: 12) {
-                tripModeIcon(TripModeStore.symbol(trip.mode))
+                tripModeIcon(row.symbol)
                     .frame(width: 17, height: 17)
                     .foregroundStyle(Color.white)
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(.tint))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(TripModeStore.name(trip.mode)) · \(TripFormat.distance(trip.distance, metric: metric))")
+                    Text(title)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
-                    Text("\(when) · \(ReplayActivity.format(trip.end.timeIntervalSince(trip.start)))")
+                    Text("\(when) · \(ReplayActivity.format(row.end.timeIntervalSince(row.start)))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 .lineLimit(dynamicTypeSize.isAccessibilitySize ? nil : 1)
                 Spacer(minLength: 8)
+                if row.fromServer {
+                    HStack(spacing: 3) {
+                        Image(systemName: "icloud")
+                        Text("Dawarich")
+                    }
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                }
                 if available {
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
@@ -343,13 +386,16 @@ private struct RecentTripButton: View {
 private struct AllTripsView: View {
     let trips: [TripSummary]
     let historyStart: Date?
+    let serverSince: Date?
     let onShow: (ClosedRange<Date>) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var detent: PresentationDetent = .large
+    @State private var server = DawarichTripList { try await ServerHistoryStore.shared.trips(in: $0) }
 
-    private var days: [(day: Date, trips: [TripSummary])] {
+    private var days: [(day: Date, trips: [TripRow])] {
         let calendar = Calendar.current
-        let grouped = Dictionary(grouping: trips) { calendar.startOfDay(for: $0.start) }
+        let rows = TripRow.merged(recorded: trips, server: server.trips)
+        let grouped = Dictionary(grouping: rows) { calendar.startOfDay(for: $0.start) }
         return grouped.keys.sorted(by: >).map { ($0, grouped[$0, default: []].sorted { $0.start > $1.start }) }
     }
 
@@ -357,7 +403,8 @@ private struct AllTripsView: View {
         let calendar = Calendar.current
         if calendar.isDateInToday(day) { return "Today" }
         if calendar.isDateInYesterday(day) { return "Yesterday" }
-        return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        let style = Date.FormatStyle.dateTime.weekday(.wide).month(.abbreviated).day()
+        return day.formatted(calendar.isDate(day, equalTo: Date(), toGranularity: .year) ? style : style.year())
     }
 
     var body: some View {
@@ -367,14 +414,33 @@ private struct AllTripsView: View {
                 ForEach(days, id: \.day) { day in
                     Section(title(day.day)) {
                         ForEach(day.trips) { trip in
-                            RecentTripButton(trip: trip, metric: metric, historyStart: historyStart, showsDay: false) {
+                            RecentTripButton(row: trip, metric: metric, historyStart: historyStart, showsDay: false) {
                                 onShow(trip.start...trip.end)
                             }
                         }
                     }
                     .settingsRowBackground()
                 }
+                if serverSince != nil, !server.finished {
+                    Section {
+                        if server.failed {
+                            Button("Couldn’t load more from Dawarich. Try again.") { server.more() }
+                        } else {
+                            // Reaching the end of the list asks for the month before; a new month brings a new row to reach.
+                            HStack(spacing: 8) {
+                                ProgressView().controlSize(.small)
+                                Text("Loading trips from Dawarich…").foregroundStyle(.secondary)
+                            }
+                            .id(server.trips.count)
+                            .onAppear { server.more() }
+                        }
+                    }
+                    .font(.footnote)
+                    .settingsRowBackground()
+                }
             }
+            .task(id: serverSince) { if let serverSince { server.open(firstDay: serverSince) } }
+            .onDisappear { server.close() }
             .settingsFormStyle()
             .navigationTitle("Trips")
             .navigationBarTitleDisplayMode(.inline)

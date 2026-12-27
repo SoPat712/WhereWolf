@@ -29,6 +29,13 @@ struct ServerHistorySnapshot {
         return [.init(start: day, end: end)]
     }
 
+    /// Whether the part of a range that falls on a day has been downloaded.
+    func covers(_ range: ClosedRange<Date>, on day: Date) -> Bool {
+        guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { return false }
+        let start = max(day, range.lowerBound), end = min(next, range.upperBound)
+        return coverage(on: day).contains { $0.start <= start && $0.end >= end }
+    }
+
     func contains(_ time: Date) -> Bool {
         coverage(on: calendar.startOfDay(for: time)).contains { $0.contains(time) }
     }
@@ -470,6 +477,14 @@ final class ServerHistoryStore: ServerHistorySource {
 
     func requestStopNames(in range: ClosedRange<Date>?, source: ServerHistoryRequestSource) {
         names.request(range, source: source)
+    }
+
+    func trips(in interval: DateInterval) async throws -> [DawarichTrip] {
+        guard remoteEnabled, let client else { throw DawarichHistoryError.unavailable }
+        let generation = generation
+        let trips = try await client.trips(in: interval)
+        guard self.generation == generation else { throw CancellationError() }
+        return trips
     }
 
     func requestTracks(in range: ClosedRange<Date>) {

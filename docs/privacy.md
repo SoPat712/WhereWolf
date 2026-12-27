@@ -58,7 +58,9 @@ and available stops and journeys, including visible stop coordinates for naming.
 This copy lives in its own protected SQLite cache, excluded from device backups
 and Backup & Sync. Previously authenticated
 history for the same configuration can be viewed offline: downloaded days remain
-available, and other days say “Not downloaded.” Phone history and unsent phone
+available, and other days say “On Dawarich” or “Not downloaded.” See All in Trip
+reads the times, distances and travel modes of the trips your server found; that
+list is kept in memory only. Phone history and unsent phone
 points take priority over overlapping server timestamps.
 
 WhereWolf also reads your places and visits to name stops in phone and server

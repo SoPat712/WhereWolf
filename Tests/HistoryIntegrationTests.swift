@@ -125,6 +125,85 @@ final class HistoryIntegrationTests: XCTestCase {
         XCTAssertEqual(model.renderPose?.position, 1)
     }
 
+    func testATripOlderThanThePhoneOpensOnceItsWholeRouteArrives() async {
+        var requests: [ClosedRange<Date>] = []
+        let model = model { range, source in if source == .navigation, let range { requests.append(range) } }
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        let trip = old.addingTimeInterval(3_590)...old.addingTimeInterval(3_700)
+        XCTAssertFalse(model.tripNeedsServer(trip), "Without a server there is nothing to wait for")
+        await apply(snapshot(), to: model)
+        XCTAssertEqual(model.replayableSince, old)
+        XCTAssertTrue(model.tripNeedsServer(trip))
+        XCTAssertFalse(model.tripNeedsServer(phone[0].timestamp...phone[1].timestamp))
+        model.navigate(to: .trip(trip))
+        XCTAssertTrue(model.navigationPending)
+        XCTAssertEqual(requests.last, trip)
+        await apply(snapshot(loaded: true), to: model)
+        XCTAssertFalse(model.navigationPending)
+        XCTAssertEqual(model.highlightedTrip, trip)
+        XCTAssertEqual(model.highlightedRange, 0...1)
+        XCTAssertEqual(model.selectedPoint?.id, -1)
+        XCTAssertEqual(model.tripArrivals, 1)
+        model.returnToLive()
+        XCTAssertNil(model.highlightedTrip)
+    }
+
+    func testATripOpenedBeforeItsDownloadIsPlacedWaitsForItsPoints() async throws {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        await apply(snapshot(), to: model)
+        await withCheckedContinuation { continuation in
+            model.applyServerHistory(snapshot(loaded: true)) { continuation.resume() }
+            model.navigate(to: .trip(old.addingTimeInterval(3_590)...old.addingTimeInterval(3_700)))
+            XCTAssertTrue(model.navigationPending, "Downloaded, but the map has no point of it to fit yet")
+            XCTAssertEqual(model.tripArrivals, 0)
+        }
+        // Opening the trip reloads the phone's points, which must not discard the build in flight.
+        for _ in 0..<500 where model.navigationPending { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.tripArrivals, 1)
+        XCTAssertEqual(model.highlightedRange, 0...1)
+    }
+
+    func testADownloadedTripArrivesAtOnceAndACancelledOneNever() async {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        let trip = old.addingTimeInterval(3_590)...old.addingTimeInterval(3_700)
+        await apply(snapshot(), to: model)
+        model.navigate(to: .trip(trip))
+        model.returnToLive()
+        await apply(snapshot(loaded: true), to: model)
+        XCTAssertEqual(model.tripArrivals, 0)
+        for opened in 1...2 {
+            model.navigate(to: .trip(trip))
+            XCTAssertFalse(model.navigationPending)
+            XCTAssertEqual(model.tripArrivals, opened, "The map fits the trip on this count, not on seeing it wait")
+        }
+        model.navigate(to: .moment(trip.lowerBound))
+        XCTAssertEqual(model.tripArrivals, 2)
+    }
+
+    func testATripPastMidnightWaitsForBothDays() async {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        let next = calendar.date(byAdding: .day, value: 1, to: old)!
+        let trip = next.addingTimeInterval(-600)...next.addingTimeInterval(600)
+        var value = snapshot()
+        value.days = [.init(day: old, pointCount: 1, distance: 100, state: .loaded), .init(day: next, pointCount: 1, distance: 100)]
+        value.points[old] = [ServerHistoryPoint(location: point(-1, at: next.addingTimeInterval(-300)))]
+        await apply(value, to: model)
+        model.navigate(to: .trip(trip))
+        XCTAssertTrue(model.navigationPending, "Half a route would fit the map to half the trip")
+        value.days[1] = .init(day: next, pointCount: 1, distance: 100, state: .loaded)
+        value.points[next] = [ServerHistoryPoint(location: point(-2, at: next.addingTimeInterval(300), north: 100))]
+        await apply(value, to: model)
+        XCTAssertFalse(model.navigationPending)
+        XCTAssertEqual(model.highlightedRange, 0...1)
+    }
+
     private func photoPin(at date: Date?) throws -> HistoryPinnedPhoto {
         let photo = DawarichInsights.Photo(id: "pinned", source: "immich", localDateTime: "undated",
             capturedAt: date.map { ISO8601DateFormatter().string(from: $0) }, city: "Example Garden", country: nil, type: "image")

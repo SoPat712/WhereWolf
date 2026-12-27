@@ -36,8 +36,11 @@ struct HistoryNavigationRequest: Equatable, Identifiable {
     let interval: DateInterval?
     var photo: HistoryPinnedPhoto? = nil
     var place: HistoryPinnedPlace? = nil
+    var trip: ClosedRange<Date>? = nil
 
     static func moment(_ date: Date) -> Self { Self(date: date, interval: nil) }
+
+    static func trip(_ trip: ClosedRange<Date>) -> Self { Self(date: trip.lowerBound, interval: nil, trip: trip) }
 
     // Without a location this is the visit's moment alone.
     static func place(_ name: String, at coordinate: CLLocationCoordinate2D?, date: Date) -> Self {

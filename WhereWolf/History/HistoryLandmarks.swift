@@ -507,6 +507,8 @@ final class HistoryLandmarks {
     let months: [HistoryTimeMark]
     let years: [HistoryTimeMark]
     let loadingDays: [HistoryLoadingDay]
+    // Runs of days the server holds and this phone has not downloaded.
+    let serverStretches: [DateInterval]
     let isServerRuler: Bool
     private let serverRuler: ServerHistoryRuler?
     let timeMarks: [[HistoryTimeMark]]
@@ -546,6 +548,7 @@ final class HistoryLandmarks {
         self.locale = locale
         let timestamps = ruler?.timestamps ?? points.map(\.timestamp)
         loadingDays = ruler?.loadingDays ?? []
+        serverStretches = ruler?.serverStretches ?? []
         isServerRuler = ruler != nil
         serverRuler = ruler
         self.timestamps = timestamps

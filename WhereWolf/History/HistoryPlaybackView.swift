@@ -27,6 +27,8 @@ final class HistoryPlaybackModel {
     @ObservationIgnored private var publishingServerResult = false
     @ObservationIgnored private var requestedCameraCenter: ReplayCoordinate?
     @ObservationIgnored private var serverSnapshotRevision = 0
+    // What `points` was built from. The newest snapshot can hold days the build in flight has not placed yet.
+    @ObservationIgnored private var projectedSnapshot = ServerHistorySnapshot()
     @ObservationIgnored private var publishedServerSnapshotRevision = 0
     @ObservationIgnored private var replayFrameGeneration = 0
     private(set) var combinedDaySummaries: CombinedHistoryDaySummaryProvider?
@@ -69,6 +71,7 @@ final class HistoryPlaybackModel {
         let tracks: ReplayDayTracks?
         let routeDays: Set<Date>
         let snapshotRevision: Int
+        let snapshot: ServerHistorySnapshot
         let stopNames: DawarichStopNames
     }
     private(set) var selectedIndex: Int?
@@ -159,6 +162,8 @@ final class HistoryPlaybackModel {
     private(set) var navigationRequest: HistoryNavigationRequest?
     // Observed: the map shows a loading capsule while a requested moment's history is still arriving.
     private(set) var navigationPending = false
+    /// Counts opened trips whose route is in. `navigationPending` can turn on and off between two view updates.
+    private(set) var tripArrivals = 0
     @ObservationIgnored private var navigationWaitsForServer = false
     @ObservationIgnored private var applyingNavigation = false
     @ObservationIgnored let rulerScaleChannel = RulerScaleChannel()
@@ -608,7 +613,7 @@ final class HistoryPlaybackModel {
                 tracks: snapshot.firstDay == nil ? nil : ReplayDayTracks(segments: tracks, preferredDays: Set(tracks.keys)),
                 routeDays: snapshot.firstDay == nil ? [] : Set(tracks.keys).union(snapshot.points.compactMap {
                     $0.key < phoneDay && !$0.value.isEmpty ? $0.key : nil
-                }), snapshotRevision: snapshotRevision, stopNames: snapshot.stopNames)
+                }), snapshotRevision: snapshotRevision, snapshot: snapshot, stopNames: snapshot.stopNames)
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == self.serverGeneration else { return }
                 // New points shift the indices a roll runs along, so it gives way to the normal Live return.
@@ -644,6 +649,7 @@ final class HistoryPlaybackModel {
         replayDayTracks = result.tracks
         serverRouteDays = result.routeDays
         points = result.points
+        projectedSnapshot = result.snapshot
         landmarks = result.landmarks
         serverPayloads = result.payloads
         pointsRevision &+= 1
@@ -1630,7 +1636,7 @@ final class HistoryPlaybackModel {
         navigationRequest = request
         navigationPending = true
         navigationWaitsForServer = waitForServer
-        highlightedTrip = nil
+        highlightedTrip = request.trip
         pinnedPhoto = request.photo
         pinnedPlace = request.place
         pause()
@@ -1641,7 +1647,7 @@ final class HistoryPlaybackModel {
         guard let request = navigationRequest else { return false }
         applyingNavigation = true
         defer { applyingNavigation = false }
-        let range = request.interval.map { $0.start...$0.end.addingTimeInterval(-0.001) } ?? request.date...request.date
+        let range = request.trip ?? request.interval.map { $0.start...$0.end.addingTimeInterval(-0.001) } ?? request.date...request.date
         let phoneStart = points.first(where: { $0.id >= 0 })?.timestamp ?? clock().addingTimeInterval(-retentionInterval)
         if navigationWaitsForServer, firstServerDay == nil, range.lowerBound < phoneStart {
             isBrowsing = true
@@ -1650,7 +1656,8 @@ final class HistoryPlaybackModel {
             return false
         }
         if let remote = serverRange(in: range) {
-            let resolution = ServerHistoryResolution(visibleSeconds: remote.upperBound.timeIntervalSince(remote.lowerBound))
+            let resolution = request.trip != nil ? .points
+                : ServerHistoryResolution(visibleSeconds: remote.upperBound.timeIntervalSince(remote.lowerBound))
             requestDays(remote, source: .navigation, needle: request.date, resolution: resolution)
             let calendar = serverSnapshot.calendar
             var day = calendar.startOfDay(for: remote.lowerBound)
@@ -1660,7 +1667,10 @@ final class HistoryPlaybackModel {
                 if resolution == .points {
                     let summary = serverDaySummary(on: day)
                     let empty = summary?.hasSummary == true && summary?.pointCount == 0
-                    if !serverSnapshot.contains(request.date), !empty { ready = false }
+                    // A trip fits the map to its whole route, so every part of it has to be here first.
+                    let covered = request.trip == nil ? projectedSnapshot.contains(request.date)
+                        : projectedSnapshot.covers(remote, on: day)
+                    if !covered, !empty { ready = false }
                 } else {
                     let summary = serverDaySummary(on: day)
                     if summary?.hasSummary != true { ready = false }
@@ -1690,6 +1700,7 @@ final class HistoryPlaybackModel {
             if serverRange(in: request.date...request.date) != nil { setRulerStep(1) }
             goTo(request.date)
         }
+        if request.trip != nil { tripArrivals &+= 1 }
         return true
     }
 
@@ -1703,6 +1714,17 @@ final class HistoryPlaybackModel {
 
     func unpinPhoto() { pinnedPhoto = nil }
     func releasePlace() { if holdsPlace { cancelNavigationRequest() } }
+
+    /// The oldest moment a trip can open at: the phone's history, or the server's when it reaches further back.
+    var replayableSince: Date? {
+        guard let first = landmarks.timestamps.first else { return nil }
+        return min(first, firstServerDay ?? first)
+    }
+
+    func tripNeedsServer(_ trip: ClosedRange<Date>) -> Bool {
+        guard firstServerDay != nil else { return false }
+        return trip.lowerBound < (phonePoints.first?.timestamp ?? clock().addingTimeInterval(-retentionInterval))
+    }
 
     func showTrip(_ trip: ClosedRange<Date>) {
         cancelNavigationRequest()
@@ -2924,6 +2946,9 @@ private final class HistoryRulerTicks: UIView {
         return width
     }
 
+    private lazy var cloudSymbol = UIImage(systemName: "icloud",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))?
+        .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
     private lazy var flightSymbol = UIImage(systemName: "airplane",
         withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))?
         .withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
@@ -3573,9 +3598,12 @@ private final class HistoryRulerTicks: UIView {
         for day in loadingDays {
             let left = max(0, x(at: day.range.lowerBound)), right = min(bounds.width, x(at: day.range.upperBound))
             guard right - left > 70 else { continue }
-            let width = measure(day.label)
+            let symbol = day.isOnServer ? cloudSymbol : nil
+            let width = measure(day.label) + (symbol == nil ? 0 : 14)
             if right - left > width + 12 {
-                add(day.label, at: (left + right - width) / 2, priority: .loading, color: .tertiaryLabel)
+                let start = (left + right - width) / 2
+                add(day.label, at: start, priority: .loading, symbol: symbol, symbolAt: start,
+                    color: day.isOnServer ? .secondaryLabel : .tertiaryLabel)
             }
         }
         let proposed = landmarks.timeLevel(in: markRange, pointsPerBar: scale.pointsPerTick,
@@ -4250,6 +4278,9 @@ private final class HistoryShelfPlate {
             withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))?
             .withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
 
+        private static let cloudSymbol = UIImage(systemName: "icloud",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
+
         private typealias Band = HistoryShelfLane.Band
 
         private func drawBands(_ spec: Spec) {
@@ -4291,6 +4322,24 @@ private final class HistoryShelfPlate {
                                withAttributes: attributes)
                 }
             }
+            // Dotted where the server holds days this phone has not downloaded. The stops the server named there are
+            // drawn paler below, with a cloud where there is room.
+            let remote = landmarks.serverStretches.compactMap { stretch -> (left: CGFloat, right: CGFloat)? in
+                guard stretch.end > interval.start, stretch.start < interval.end else { return nil }
+                let left = spec.x(at: max(interval.start, stretch.start)), right = spec.x(at: min(interval.end, stretch.end))
+                return right - left >= 3 ? (left, right) : nil
+            }
+            for (left, right) in remote {
+                context.clear(CGRect(x: left, y: lane.midY - 1, width: right - left, height: 2))
+                let dots = UIBezierPath()
+                dots.move(to: CGPoint(x: left + 1, y: lane.midY))
+                dots.addLine(to: CGPoint(x: right - 1, y: lane.midY))
+                dots.lineWidth = 2
+                dots.lineCapStyle = .round
+                dots.setLineDash([0, 5], count: 2, phase: 0)
+                UIColor.label.setStroke()
+                dots.stroke()
+            }
             var bands: [Band] = []
             let fine = spec.frame == .day || spec.frame == .week
             if fine {
@@ -4331,6 +4380,19 @@ private final class HistoryShelfPlate {
                 let radius = min(2.5, rect.width / 2)
                 UIColor(WifiPlace.tint(for: band.color)).setFill()
                 UIBezierPath(roundedRect: rect, byRoundingCorners: corners, cornerRadii: CGSize(width: radius, height: radius)).fill()
+            }
+            for (left, right) in remote {
+                context.saveGState()
+                context.setBlendMode(.destinationOut)
+                UIColor.black.withAlphaComponent(spec.contrast == .high ? 0.4 : 0.55).setFill()
+                context.fill(CGRect(x: left, y: lane.minY, width: right - left, height: lane.height))
+                context.restoreGState()
+                if right - left >= 36, let symbol = Self.cloudSymbol {
+                    let x = ((left + right - symbol.size.width) / 2 * spec.scale).rounded() / spec.scale
+                    context.clear(CGRect(x: x - 3, y: lane.minY - 3, width: symbol.size.width + 6, height: lane.height + 6))
+                    symbol.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
+                        .draw(at: CGPoint(x: x, y: lane.midY - symbol.size.height / 2))
+                }
             }
             // Recorded trips underline the lane while they are few enough to find one by. An automation that
             // starts a trip for every drive dots a whole week with them, which only repeats the lane.

@@ -37,6 +37,7 @@ struct WhereWolfRootView: View {
     @State private var tripRevision: Int?
     @State private var tripTab = TripTabPolicy()
     @State private var pendingTrip: ClosedRange<Date>?
+    @State private var shownTripArrivals = 0
     @State private var tripSlide = 0
     @State private var history = HistoryPlaybackModel(serverHistory: ServerHistoryStore.shared)
     @State private var bridge = GLManagerBridge.shared
@@ -172,6 +173,10 @@ struct WhereWolfRootView: View {
         .onChange(of: bridge.dawarichConfigurationRevision) { _, _ in
             if !DawarichInsightsModel.previewEnabled, bridge.dawarich == .unknown { bridge.refreshDawarich() }
         }
+        .onChange(of: history.tripArrivals) { _, arrivals in
+            shownTripArrivals = arrivals
+            fitOpenedTrip()
+        }
         .onChange(of: history.landmarks.timestamps.count) { _, _ in
             guard let trip = pendingTrip, !history.landmarks.timestamps.isEmpty else { return }
             pendingTrip = nil
@@ -286,7 +291,7 @@ struct WhereWolfRootView: View {
         DrawerPages(selection: mapTab) {
             TrackerView(history: history, onLive: returnToLive, onLiveButton: rollUpToLive, shown: mapTab == 0)
         } trip: {
-            TripView(camera: $camera, trip: $trip, historyStart: history.landmarks.timestamps.first,
+            TripView(camera: $camera, trip: $trip, historyStart: history.replayableSince,
                      onShowTrip: showTrip, shown: mapTab == 1)
         }
     }
@@ -579,7 +584,8 @@ struct WhereWolfRootView: View {
     private func showTrip(_ trip: ClosedRange<Date>) {
         tripSlide += 1
         selectTab(0)
-        if history.landmarks.timestamps.isEmpty { pendingTrip = trip } else { openTrip(trip) }
+        if history.tripNeedsServer(trip) { openServerTrip(trip) }
+        else if history.landmarks.timestamps.isEmpty { pendingTrip = trip } else { openTrip(trip) }
     }
 
     // The ruler starts at the trip and the map fits all of it; the location button then follows the marker.
@@ -588,11 +594,31 @@ struct WhereWolfRootView: View {
         let delay = UIAccessibility.isReduceMotionEnabled ? 0 : 0.4
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
             history.showTrip(trip)
-            withAnimation(.easeInOut(duration: 0.45)) {
-                replayCameraFree = false
-                replayOverview = true
-                replayCameraAction &+= 1
-            }
+            fitOpenedTrip()
+        }
+    }
+
+    // A trip older than the phone's history waits for its days from the server; the map stays put until its route is in.
+    private func openServerTrip(_ trip: ClosedRange<Date>) {
+        pendingTrip = nil
+        let delay = UIAccessibility.isReduceMotionEnabled ? 0 : 0.4
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            replayCameraFree = false
+            replayOverview = false
+            history.navigate(to: .trip(trip))
+        }
+    }
+
+    // From the tap until the fit below, so following the marker does not move the map first.
+    private var tripAwaitsMap: Bool {
+        shownTripArrivals != history.tripArrivals || (history.navigationPending && history.navigationRequest?.trip != nil)
+    }
+
+    private func fitOpenedTrip() {
+        withAnimation(.easeInOut(duration: 0.45)) {
+            replayCameraFree = false
+            replayOverview = true
+            replayCameraAction &+= 1
         }
     }
 
@@ -615,7 +641,7 @@ struct WhereWolfRootView: View {
     }
 
     private func focusHistoryPosition(_ position: ReplayCoordinate?, from previous: ReplayCoordinate? = nil) {
-        guard selection == 0, history.isBrowsing, !replayOverview, !history.holdsPlace,
+        guard selection == 0, history.isBrowsing, !replayOverview, !history.holdsPlace, !tripAwaitsMap,
               let coordinate = position?.coordinate else { return }
         if replayCameraFree {
             // Playback, including its final frame, must not recapture a manually moved camera.

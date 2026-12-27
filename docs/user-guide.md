@@ -65,7 +65,9 @@ climb. **End Trip** saves a summary and sends it with the trip's points. Edit, a
 reorders them.
 
 Recent Trips lists the last three, and See All the last twenty. Tap one to see it on the map in red, while its points
-are still in your history. Trips shorter than 30 seconds aren't listed, but their points are kept.
+are still in your history. With a Dawarich server, older trips open too: their points load from the server. See All also
+lists the trips Dawarich found in your points, marked with a cloud; scroll down for earlier months. Trips shorter than
+30 seconds aren't listed, but their points are kept.
 
 Settings → Trips has the options for recording during trips: accuracy, filters, keeping the screen on, the trip Live
 Activity, and **Ask to End Trip When Stopped**, which sends one notification after you've stayed in one place.

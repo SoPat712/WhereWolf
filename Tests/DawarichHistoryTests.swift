@@ -155,6 +155,79 @@ final class DawarichHistoryTests: XCTestCase {
         XCTAssertTrue(summary.hasSummary)
     }
 
+    func testServerTripsKeepTheirModeAndLeaveOutDriftAndTracksBegunEarlier() async throws {
+        let start = date("2026-05-01T04:00:00Z"), end = date("2026-06-01T04:00:00Z")
+        func track(_ id: Int, _ offset: TimeInterval, minutes: Double, distance: Any?, mode: Any?) -> [String: Any] {
+            let from = start.addingTimeInterval(offset), format = ISO8601DateFormatter()
+            var properties: [String: Any] = ["id": id, "start_at": format.string(from: from),
+                                             "end_at": format.string(from: from.addingTimeInterval(minutes * 60))]
+            properties["distance"] = distance; properties["dominant_mode"] = mode
+            return ["type": "Feature", "geometry": NSNull(), "properties": properties]
+        }
+        HistoryTestProtocol.handler = { mock in
+            XCTAssertEqual(mock.request.url?.path, "/prefix/api/v1/tracks")
+            XCTAssertEqual(mock.query["start_at"], "2026-05-01T04:00:00Z")
+            XCTAssertEqual(mock.query["end_at"], "2026-06-01T03:59:59Z")
+            let first = mock.query["page"] == "1"
+            mock.respond(headers: ["X-Current-Page": mock.query["page"]!, "X-Total-Pages": "2"], object: [
+                "type": "FeatureCollection",
+                "features": first ? [track(1, 3_600, minutes: 20, distance: 9_000, mode: "driving"),
+                                     track(2, 9_000, minutes: 30, distance: 60, mode: "walking"),
+                                     track(3, 12_000, minutes: 90, distance: 400, mode: "stationary")]
+                    : [track(1, 3_600, minutes: 20, distance: 9_000, mode: "driving"),
+                       track(4, 90_000, minutes: 10, distance: nil, mode: nil),
+                       track(5, -600, minutes: 20, distance: 5_000, mode: "cycling")]])
+        }
+        let trips = try await client().trips(in: DateInterval(start: start, end: end))
+        XCTAssertEqual(trips.map(\.id), [4, 1])
+        XCTAssertEqual(trips.map(\.name), ["Trip", TripModeStore.name("car")])
+        XCTAssertEqual(trips.last?.distance, 9_000)
+    }
+
+    func testRecordedTripsWinOverTheSameServerTrip() {
+        let start = date("2026-05-01T12:00:00Z")
+        func found(_ id: Int64, _ offset: TimeInterval, _ minutes: Double) -> DawarichTrip {
+            DawarichTrip(id: id, mode: "driving", start: start.addingTimeInterval(offset),
+                         end: start.addingTimeInterval(offset + minutes * 60), distance: 8_000)
+        }
+        let recorded = TripSummary(mode: "car", start: start, end: start.addingTimeInterval(1_800), distance: 9_000, topSpeed: nil, climb: nil)
+        let rows = TripRow.merged(recorded: [recorded], server: [found(1, 120, 25), found(2, 1_700, 20), found(3, 86_400, 5)])
+        XCTAssertEqual(rows.map(\.id), ["dawarich-3", "dawarich-2", TripRow(recorded).id])
+        XCTAssertEqual(rows.map(\.fromServer), [true, true, false])
+    }
+
+    @MainActor func testServerTripListPassesQuietMonthsAndRetriesTheMonthThatFailed() async {
+        let now = date("2026-05-15T12:00:00Z"), first = date("2026-01-10T05:00:00Z")
+        var asked: [DateInterval] = [], fails = true
+        let list = DawarichTripList(calendar: calendar, clock: { now }) { interval in
+            asked.append(interval)
+            if interval.start < self.date("2026-04-01T04:00:00Z") {
+                if fails { throw DawarichHistoryError.unavailable }
+                guard interval.start == first else { return [] }
+            }
+            return [DawarichTrip(id: Int64(asked.count), mode: "driving", start: interval.start,
+                                 end: interval.start.addingTimeInterval(600), distance: 5_000)]
+        }
+        func settle() async { while list.loading { await Task.yield() } }
+        list.open(firstDay: first)
+        await settle()
+        XCTAssertEqual(asked, [DateInterval(start: date("2026-05-01T04:00:00Z"), end: now)])
+        list.more(); await settle()
+        XCTAssertEqual(list.trips.count, 2)
+        list.more(); await settle()
+        XCTAssertTrue(list.failed)
+        XCTAssertFalse(list.finished)
+        fails = false
+        list.more(); await settle()
+        XCTAssertFalse(list.failed)
+        XCTAssertTrue(list.finished, "March and February are empty, and January reaches the first day")
+        XCTAssertEqual(list.trips.count, 3)
+        XCTAssertEqual(asked.last?.start, first)
+        let count = asked.count
+        list.more(); await settle()
+        XCTAssertEqual(asked.count, count)
+    }
+
     func testLaterPageFailureReturnsNoPartialDay() async throws {
         let day = date("2026-11-01T04:00:00Z")
         HistoryTestProtocol.handler = { mock in

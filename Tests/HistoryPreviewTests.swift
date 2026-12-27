@@ -114,7 +114,7 @@ final class HistoryPreviewTests: XCTestCase {
         XCTAssertTrue(history.landmarks.stops.contains { $0.nameID?.hasPrefix("dawarich:") == true })
         XCTAssertFalse(history.landmarks.stops.contains { $0.nameID?.hasPrefix("wifi:") == true })
         let missing = try XCTUnwrap(history.serverRuler?.loadingDays.first)
-        XCTAssertEqual(missing.label, "Not downloaded")
+        XCTAssertEqual(missing.label, "On Dawarich")
         let bounds = HistoryGoToCalendar(calendar: calendar, firstDay: history.firstServerDay, now: fixture.now)
         let summary = try XCTUnwrap(summaries.first { $0.day == missing.day })
         let cell = HistoryGoToDay(day: missing.day, summary: summary, selected: missing.day, viewed: nil, bounds: bounds)

@@ -7,7 +7,10 @@ struct HistoryLoadingDay: Equatable {
     let pointCount: Int?
     var startedAt: Date? = nil
 
-    var label: String { state == .loading || state == .partial ? "Loading…" : "Not downloaded" }
+    var isLoading: Bool { state == .loading || state == .partial }
+    // The server only confirms it has points for a day once that day's totals are in.
+    var isOnServer: Bool { !isLoading && (pointCount ?? 0) > 0 }
+    var label: String { isLoading ? "Loading…" : isOnServer ? "On Dawarich" : "Not downloaded" }
 }
 
 // Missing days supply time anchors, never invented locations. Only the real points enter map geometry.
@@ -19,6 +22,17 @@ final class ServerHistoryRuler {
     let routeBreaks: IndexSet
     private let sourceIndices: [Int?]
     let loadingDays: [HistoryLoadingDay]
+    var serverStretches: [DateInterval] {
+        var stretches: [DateInterval] = []
+        for day in loadingDays where day.isOnServer {
+            let start = timestamp(at: Int(day.range.lowerBound.rounded())), end = timestamp(at: Int(day.range.upperBound.rounded()))
+            guard end > start else { continue }
+            if let last = stretches.last, start.timeIntervalSince(last.end) < 1 {
+                stretches[stretches.count - 1] = DateInterval(start: last.start, end: end)
+            } else { stretches.append(DateInterval(start: start, end: end)) }
+        }
+        return stretches
+    }
     let detailDays: Set<Date>
     let phoneStart: Date
     let snapshot: ServerHistorySnapshot

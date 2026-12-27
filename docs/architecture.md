@@ -163,7 +163,15 @@ these rules exist because the obvious alternative failed.
   and the marker travels in with it from where it was, covering the same share of the way as the camera's
   center: from the last trip's marker, or from the live location, growing out of the dot's size over 0.45
   seconds. The trail still splits at the replay position. Reduce Motion fades the controls and jumps. A row is
-  disabled once the trip has left local history.
+  disabled once neither the phone's history nor the server's reaches back to the trip.
+  A trip older than the phone's history opens through `HistoryNavigationRequest.trip`: the map stays put under the
+  "Loading this moment…" capsule until every part of the trip is downloaded, across midnight too, then fits and
+  draws it the same way. `tripArrivals` tells the map when: `navigationPending` can turn on and off between two view updates.
+  With a Dawarich server that lists tracks, the sheet also shows the trips the server worked out from its points
+  (`DawarichTripList`), a month at a time from the newest as the list is scrolled, passing over empty months. Those rows
+  carry a cloud and "Dawarich". Stationary tracks and ones under a minute or 150 meters are left out, and a server trip
+  sharing more than half of the shorter one's time with a recorded trip gives way to it. They are read only: never saved
+  to `TripLog`, history or the queue.
   `TripTabPolicy` selects Trip when the scene becomes active during a trip it hasn't shown yet,
   once per trip start, never while active or with setup presented.
   Tracker starts with a glass history ruler and one compact control row. Live
@@ -549,7 +557,8 @@ these rules exist because the obvious alternative failed.
   real fixes for camera windows and playback. Window publications coalesce before utility projection and
   publish after interaction/playback, preserving needle time and seconds per bar; year/month labels outrank days.
   Missing windows keep time anchors and break route geometry; missing days show
-  Loading/Not downloaded, never phone No data. A day's server visits stay on the ruler as its stops until its
+  Loading, On Dawarich (when the day's totals say the server has points) or Not downloaded, never phone No data. The
+  shelf dots its line and draws the server's stops paler over days on the server alone, with a cloud where it fits. A day's server visits stay on the ruler as its stops until its
   downloaded windows cover them, and only then give way to the stays found in its points: the first pages hold a
   few hours, and replacing every visit with them emptied the day's stops until the last page. A day reads Loading from the moment a points-level demand wants it,
   not from its first page, and Not downloaded again while a failed request waits out its retry. Day-scale playback drops to Every point.

@@ -91,7 +91,13 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(ruler.timestamps.last, phone.last?.timestamp)
         XCTAssertLessThan(ruler.timestamps.count, 6_000, "Years use day anchors until points are requested")
         XCTAssertEqual(ruler.loadingDay(at: 0)?.pointCount, 3)
-        XCTAssertEqual(ruler.loadingDay(at: 0)?.label, "Not downloaded")
+        XCTAssertEqual(ruler.loadingDay(at: 0)?.label, "On Dawarich", "The server's totals say it has points for the day")
+        XCTAssertEqual(ruler.serverStretches.first?.start, first)
+        var unknown = snapshot()
+        unknown.days = []
+        let quiet = ServerHistoryRuler(points: phone, phoneStart: phone[0].timestamp, snapshot: unknown, now: now)
+        XCTAssertEqual(quiet.loadingDay(at: 0)?.label, "Not downloaded")
+        XCTAssertTrue(quiet.serverStretches.isEmpty)
     }
 
     func testSparseCountsPreserveFinePointSpacingAndPureTimeAtDayScale() {

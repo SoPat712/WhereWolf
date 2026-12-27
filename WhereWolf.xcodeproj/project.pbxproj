@@ -173,6 +173,7 @@
 		C0FFEE0000000000000A0006 /* InsightsPhotoViewerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FFEE0000000000000A0005 /* InsightsPhotoViewerTests.swift */; };
 		C246F22FA7DFF125127B0BE2 /* TripModes.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C25B528FB613DCB4FBF7D384 /* TripModes.xcassets */; };
 		C3C22CB72FA547FEE8AB0B82 /* HistoryIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC8B81E2D802CB7B4F42CC18 /* HistoryIntegrationTests.swift */; };
+		C6DA915A43991D4DC0823221 /* DawarichTrips.swift in Sources */ = {isa = PBXBuildFile; fileRef = D953FDAD4CB212932D558F5E /* DawarichTrips.swift */; };
 		D0DA00000000000000000002 /* DawarichServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0DA00000000000000000001 /* DawarichServer.swift */; };
 		D0DA00000000000000000004 /* DawarichStatusRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0DA00000000000000000003 /* DawarichStatusRow.swift */; };
 		D0DA00000000000000000006 /* ServerQRCodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0DA00000000000000000005 /* ServerQRCodeScanner.swift */; };
@@ -482,6 +483,7 @@
 		D57439666CE09C401BE55DDB /* HistorySettingsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistorySettingsView.swift; sourceTree = "<group>"; };
 		D5CC3037773D353A885327FA /* SharedTripState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedTripState.swift; sourceTree = "<group>"; };
 		D8F54F73CE518F85F9D383BF /* TripActivityAttributes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripActivityAttributes.swift; sourceTree = "<group>"; };
+		D953FDAD4CB212932D558F5E /* DawarichTrips.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = DawarichTrips.swift; sourceTree = "<group>"; };
 		DA2000000000000000000001 /* DawarichHistoryClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DawarichHistoryClient.swift; sourceTree = "<group>"; };
 		DA2000000000000000000003 /* ServerHistoryCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerHistoryCache.swift; sourceTree = "<group>"; };
 		DA2000000000000000000005 /* ServerHistoryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerHistoryStore.swift; sourceTree = "<group>"; };
@@ -641,6 +643,7 @@
 				DF7000000000000000000003 /* ServerHistoryNames.swift */,
 				DA2000000000000000000007 /* ServerHistoryRuler.swift */,
 				DA2000000000000000000005 /* ServerHistoryStore.swift */,
+				D953FDAD4CB212932D558F5E /* DawarichTrips.swift */,
 			);
 			name = Dawarich;
 			path = Dawarich;
@@ -1342,6 +1345,7 @@
 				E8AD7EB7542A54DC56C21BA0 /* WorkoutRouteImport.swift in Sources */,
 				33F38E25406E8CD8616FA6D9 /* WorkoutImportView.swift in Sources */,
 				E5DD925C43576850A9D5B1B0 /* AcknowledgementsView.swift in Sources */,
+				C6DA915A43991D4DC0823221 /* DawarichTrips.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
