@@ -563,6 +563,7 @@ these rules exist because the obvious alternative failed.
   only a backward scrub prefers the past.
   Each arriving page changes the snapshot, and a long history takes longer to project than a page takes to arrive:
   a projection in flight finishes and publishes, and one more runs for the newest snapshot (`queuedServerRebuild`).
+  New phone fixes let it publish too and join the next build; only expiry, full snapshots and source changes discard it.
   Restarting it per page showed nothing until the download stopped. Results that arrive during playback are held
   back from it; when playback reaches the edge of the history it has, it publishes the held result and resumes.
   `-WhereWolfHistoryPreview dawarich -WhereWolfHistoryPreviewLatency SECONDS` delivers the last 120 invented days

@@ -10,8 +10,11 @@ final class HistoryPlaybackModel {
     }
     // Phone reads advance independently; downloaded points and their geometry publish as one projection.
     @ObservationIgnored private var phonePoints: [RecordedLocation] = [] {
-        didSet { invalidateServerProjection() }
+        didSet { if !addingPhonePoints { invalidateServerProjection() } }
     }
+    // New fixes let a build in flight publish and join the next one. Discarding it for each fix kept downloaded days
+    // off the ruler and map for up to 30 seconds at a time while moving.
+    @ObservationIgnored private var addingPhonePoints = false
     @ObservationIgnored private var serverRulerPointsRevision: Int?
     private(set) var landmarks = HistoryLandmarks(points: [], timeline: ReplayTimeline(points: []), places: [])
     private(set) var serverRuler: ServerHistoryRuler?
@@ -945,7 +948,11 @@ final class HistoryPlaybackModel {
             self.lastLoadedID = max(self.lastLoadedID, incoming.map(\.id).max() ?? 0)
             if self.usesServerProjection {
                 if fullSnapshot { self.phonePoints = self.unique(ordered + self.phonePoints) }
-                else if !ordered.isEmpty { self.phonePoints = self.merging(ordered, into: self.phonePoints) }
+                else if !ordered.isEmpty {
+                    self.addingPhonePoints = true
+                    self.phonePoints = self.merging(ordered, into: self.phonePoints)
+                    self.addingPhonePoints = false
+                }
             } else {
                 if fullSnapshot {
                     self.points = self.unique(ordered + self.points)

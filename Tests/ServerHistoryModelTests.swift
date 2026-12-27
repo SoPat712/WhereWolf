@@ -416,7 +416,7 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(model.renderPose?.coordinate, ReplayCoordinate(samples[1].coordinate))
     }
 
-    func testPhoneAppendInvalidatesAProjectionEvenWhenItsRebuildIsDeferred() async {
+    func testAPhoneAppendLetsTheProjectionInFlightPublishAndJoinsTheNextOne() async throws {
         var samples = phone
         let current = now
         var cursors: [Int64] = []
@@ -431,20 +431,22 @@ final class ServerHistoryModelTests: XCTestCase {
         model.setConsumerActive(true)
         defer { queue.isSuspended = false; model.setConsumerActive(false) }
         await apply(snapshot(), to: model)
-        let previous = model.serverRuler
         queue.isSuspended = true
         var loaded = snapshot(state: .loaded)
         loaded.points[first] = [ServerHistoryPoint(location: point(-1, first))]
-        let stale = expectation(description: "Obsolete projection finished")
-        model.applyServerHistory(loaded) { stale.fulfill() }
+        let placed = expectation(description: "Projection finished")
+        model.applyServerHistory(loaded) { placed.fulfill() }
         samples.append(point(3, current))
         model.reload()
         queue.isSuspended = false
-        await fulfillment(of: [stale], timeout: 2)
-        XCTAssertTrue(model.serverRuler === previous, "The pre-append projection must not publish during coalescing")
+        await fulfillment(of: [placed], timeout: 2)
+        XCTAssertEqual(model.points.map(\.id), [-1, 1, 2], "A fix must not hold back the downloaded day")
         // The queue cursor has advanced; another incremental read cannot recover an overwritten fix.
         model.reload()
         XCTAssertEqual(cursors.last, 3)
+        model.refreshLandmarks()
+        for _ in 0..<200 where model.points.count < 4 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(model.points.map(\.id), [-1, 1, 2, 3], "The fix joins the next build without another snapshot")
         await apply(loaded, to: model)
         XCTAssertEqual(model.points.map(\.id), [-1, 1, 2, 3])
         XCTAssertEqual(model.liveRulerGeometry.pointIDs, model.points.map(\.id))
