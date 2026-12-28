@@ -138,6 +138,7 @@ def run(args):
     over_ceiling = 0
     samples = 0
     throttled = 0
+    stopped_at = stopped_for = longest = 0
 
     def forward(signum, frame):
         nonlocal interrupted
@@ -162,10 +163,13 @@ def run(args):
             if busy >= args.target and not paused:
                 owned.pause()
                 paused = True
+                stopped_at = time.monotonic()
                 throttled += 1
             elif paused and busy < args.resume:
                 owned.resume()
                 paused = False
+                stopped_for += time.monotonic() - stopped_at
+                longest = max(longest, time.monotonic() - stopped_at)
             elif paused:
                 owned.pause()
             else:
@@ -176,11 +180,15 @@ def run(args):
         raise
     finally:
         owned.resume()
+        if paused:
+            stopped_for += time.monotonic() - stopped_at
+            longest = max(longest, time.monotonic() - stopped_at)
         for sig, handler in previous_handlers.items():
             signal.signal(sig, handler)
         print(f'CPU guard: {samples} samples, mean {total / max(1, samples):.1f}%, '
               f'peak {maximum:.1f}%, {over_ceiling} samples above 80%, '
-              f'{throttled} throttle intervals', flush=True)
+              f'{throttled} throttle intervals, paused {stopped_for:.0f} s in all, '
+              f'longest {longest:.1f} s', flush=True)
 
 
 def main():
