@@ -1997,7 +1997,10 @@ final class HistoryPlaybackTests: XCTestCase {
     }
 
     @MainActor private func replay(at intervals: [TimeInterval]) -> (HistoryPlaybackModel, [RecordedLocation]) {
-        let start = Date().addingTimeInterval(-12 * 60 * 60)
+        let halfDayAgo = Date().addingTimeInterval(-12 * 60 * 60), span = intervals.last ?? 0
+        // Play from Live starts with the last fix's day, so a short route that straddled midnight lost its first fixes.
+        let start = span < 6 * 60 * 60
+            ? max(halfDayAgo, Calendar.current.startOfDay(for: halfDayAgo.addingTimeInterval(span))) : halfDayAgo
         let points = intervals.enumerated().map { index, interval in
             RecordedLocation(id: Int64(index + 1), timestamp: start.addingTimeInterval(interval),
                              latitude: 45 + Double(index) * Self.replaySpacing, longitude: -122)
