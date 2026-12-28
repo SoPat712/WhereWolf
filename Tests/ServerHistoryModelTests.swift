@@ -290,6 +290,29 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(model.routeGeometry?.breaks, ruler.routeBreaks)
     }
 
+    func testAFitWindowKnowsWhenItReachesHoursStillOnTheServer() async throws {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        let needle = first.addingTimeInterval(12 * 3_600)
+        let window = ServerHistoryWindow(start: needle.addingTimeInterval(-1800), end: needle.addingTimeInterval(1800))
+        var partial = snapshot(state: .partial)
+        partial.points[first] = [-1200.0, 0, 1200].enumerated().map {
+            .init(location: point(-Int64($0.offset + 1), needle.addingTimeInterval($0.element)))
+        }
+        partial.windows[first] = [.init(window: window, nextPage: 0, totalPages: 1, coveredUntil: window.end)]
+        await apply(partial, to: model)
+        model.setRulerStep(1)
+        model.scrub(to: needle)
+        let ruler = try XCTUnwrap(model.serverRuler), position = try XCTUnwrap(model.renderPose).position
+        func hold(_ pointsPerBar: Double, _ ruler: ServerHistoryRuler?) -> ReplayRulerHold {
+            ReplayRulerHold(pointsPerBar: pointsPerBar, visibleBars: 60, axis: model.rulerLandmarks.rulerAxis, serverRuler: ruler)
+        }
+        XCTAssertTrue(hold(50, ruler).reachesUnloadedDays(at: position))
+        XCTAssertFalse(hold(0.001, ruler).reachesUnloadedDays(at: position), "The hour around the needle is here")
+        XCTAssertFalse(hold(50, nil).reachesUnloadedDays(at: position), "The phone's own history is always complete")
+    }
+
     func testNeedleOutrunningTheDownloadHoldsTheLastFixUntilHistoryArrives() async throws {
         let model = model()
         model.setConsumerActive(true)
@@ -318,6 +341,7 @@ final class ServerHistoryModelTests: XCTestCase {
         let ruler = try XCTUnwrap(model.serverRuler)
         let needleTime = try XCTUnwrap(ruler.time(at: Double(model.rulerPointCount) - model.rulerPlaybackPosition))
         XCTAssertEqual(needleTime.timeIntervalSince(beyond), 0, accuracy: 1, "The needle stays in the stretch still loading")
+        let arrivals = model.arrivalRevision
 
         var more = partial
         let later = ServerHistoryWindow(start: beyond.addingTimeInterval(-1800), end: beyond.addingTimeInterval(1800))
@@ -328,6 +352,10 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(model.selectedPoint?.id, -7)
         XCTAssertEqual(try XCTUnwrap(model.renderPose).coordinate.latitude, point(-7, beyond).latitude, accuracy: 1e-9)
         XCTAssertEqual(model.cameraCenter, model.renderPose?.coordinate, "The map goes to the marker when its history arrives")
+        XCTAssertEqual(model.arrivalRevision, arrivals + 1)
+        more.points[first]?.append(.init(location: point(-8, beyond.addingTimeInterval(600))))
+        await apply(more, to: model)
+        XCTAssertEqual(model.arrivalRevision, arrivals + 1, "Later pages leave a placed marker's map alone")
 
         model.scrub(to: beyond.addingTimeInterval(3 * 3_600))
         XCTAssertTrue(model.awaitingHistory)

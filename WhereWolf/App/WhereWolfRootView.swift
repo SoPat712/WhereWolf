@@ -397,6 +397,7 @@ struct WhereWolfRootView: View {
                                 replayFlights: mapTab == 0 ? history.flights : [],
                                 replayPublicationRevision: history.serverPublicationRevision,
                                 replayCameraIntent: history.cameraIntentRevision,
+                                replayArrival: history.arrivalRevision,
                                 replaySecondsPerBar: mapTab == 0 ? history.rulerSecondsPerBar : nil,
                                 replayUsesDayTracks: mapTab == 0 && history.hasServerHistory && history.serverResolution != .points,
                                 replayFrame: mapTab == 0 && !replayCameraFree ? history.replayFrame : nil,

@@ -296,6 +296,97 @@ final class ReplayRouteRendererTests: XCTestCase {
         }
     }
 
+    func testAStretchWithoutAMarkerKeepsTheFittedZoom() {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let points = (0..<200).map {
+            RecordedLocation(id: Int64($0), timestamp: start.addingTimeInterval(Double($0 * 600)),
+                latitude: 45 + Double($0) / 200, longitude: -122)
+        }
+        var surface = NativeMapSurface(position: .camera(MapCamera(centerCoordinate: points[100].coordinate, distance: 2_000)),
+            mapType: .standard, coordinates: [], replayRoute: ReplayRouteGeometry(points: points), replayPosition: 100,
+            replayActive: true, replayFollowing: true, replayFollowDistance: 2_000,
+            rulerZoom: ReplayRulerHold(pointsPerBar: 5, visibleBars: 20),
+            selected: points[100].coordinate, selectedTitle: "Recorded point", scenePhase: .active, pageActive: true,
+            onCameraChange: { _, _ in }, onInteraction: {})
+        let coordinator = NativeMapSurface.Coordinator(surface)
+        let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        coordinator.map = map
+        defer { NativeMapSurface.dismantleUIView(map, coordinator: coordinator) }
+        coordinator.update(surface, animated: false)
+        coordinator.advanceRulerZoom(at: CACurrentMediaTime() + 5)
+        let fitted = MapCamera(map.camera)
+        XCTAssertGreaterThan(fitted.distance, 10_000)
+        surface.selected = nil
+        surface.replayPosition = 0
+        for _ in 0..<3 {
+            coordinator.update(surface, animated: true)
+            coordinator.advanceCameraTransition(at: CACurrentMediaTime() + 5)
+            coordinator.advanceRulerZoom(at: CACurrentMediaTime() + 5)
+            XCTAssertEqual(MapCamera(map.camera), fitted, "The map zoomed in on the last place instead of waiting")
+        }
+        surface.rulerZoom = nil
+        surface.selected = points[100].coordinate
+        surface.replayPosition = 100
+        coordinator.update(surface, animated: true)
+        coordinator.advanceCameraTransition(at: CACurrentMediaTime() + 5)
+        XCTAssertEqual(map.camera.centerCoordinateDistance, 2_000, accuracy: 20, "Leaving the scale still restores the zoom")
+    }
+
+    func testHistoryArrivingUnderAWaitingMarkerMovesTheMapToIt() {
+        let values = coordinates(count: 50), start = Date(timeIntervalSince1970: 1_700_000_000)
+        let points = values.enumerated().map {
+            RecordedLocation(id: Int64($0.offset), timestamp: start.addingTimeInterval(Double($0.offset)),
+                latitude: $0.element.latitude, longitude: $0.element.longitude)
+        }
+        let older = (0..<100).map {
+            RecordedLocation(id: -Int64($0 + 1), timestamp: start.addingTimeInterval(Double($0 - 200)),
+                latitude: 30 + Double($0) / 100, longitude: -90)
+        }
+        for (name, zoomed, freed, marked) in [("following", false, false, true), ("zoomed", true, false, true),
+                                              ("no marker", true, false, false), ("moved by hand", false, true, true)] {
+            var surface = NativeMapSurface(position: .camera(MapCamera(centerCoordinate: values[25], distance: 4_000)),
+                mapType: .standard, coordinates: [], replayRoute: ReplayRouteGeometry(points: points), replayPosition: 25,
+                replayActive: true, replayWaiting: marked, replayFollowing: !freed,
+                rulerZoom: zoomed ? ReplayRulerHold(pointsPerBar: 5, visibleBars: 20) : nil,
+                selected: marked ? values[25] : nil, selectedTitle: "Recorded point", scenePhase: .active, pageActive: true,
+                onCameraChange: { _, _ in }, onInteraction: {})
+            let coordinator = NativeMapSurface.Coordinator(surface)
+            let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            coordinator.map = map
+            coordinator.update(surface, animated: false)
+            coordinator.advanceRulerZoom(at: CACurrentMediaTime() + 5)
+            let before = MapCamera(map.camera)
+            // A neighboring stretch arrives first and leaves the marker waiting.
+            surface.replayPublicationRevision += 1
+            coordinator.update(surface, animated: true)
+            XCTAssertEqual(MapCamera(map.camera), before, name)
+            surface.replayRoute = ReplayRouteGeometry(points: older + points)
+            surface.replayPosition = 50
+            surface.selected = older[50].coordinate
+            surface.replayWaiting = false
+            surface.replayPublicationRevision += 1
+            surface.replayArrival += 1
+            coordinator.update(surface, animated: true)
+            // The next page can land while the map is still on its way.
+            surface.replayPublicationRevision += 1
+            coordinator.update(surface, animated: false)
+            coordinator.advanceCameraTransition(at: CACurrentMediaTime() + 5)
+            coordinator.advanceRulerZoom(at: CACurrentMediaTime() + 5)
+            if freed {
+                XCTAssertEqual(MapCamera(map.camera), before, "A map moved by hand stays where it was left")
+            } else {
+                let marker = map.convert(older[50].coordinate, toPointTo: map), center = NativeMapSurface.visibleCenter(on: map)
+                XCTAssertEqual(marker.x, center.x, accuracy: 3, name)
+                XCTAssertEqual(marker.y, center.y, accuracy: 3, name)
+                if marked {
+                    XCTAssertEqual(map.camera.centerCoordinateDistance / before.distance, 1, accuracy: 0.02,
+                                   "The first hours to arrive must not set the zoom: \(name)")
+                }
+            }
+            NativeMapSurface.dismantleUIView(map, coordinator: coordinator)
+        }
+    }
+
     func testDaySimplificationPreservesEndpointsAndBoundsEveryOriginalPoint() {
         let points = (0..<8_000).map { index in
             MKMapPoint(x: Double(index) * 2, y: sin(Double(index) * 0.017) * 100)

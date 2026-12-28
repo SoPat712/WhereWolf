@@ -249,6 +249,17 @@ struct ReplayRulerHold: Equatable {
         return lower..<upper
     }
 
+    // Fixes loaded so far say little about a window whose other days are still on the server.
+    func reachesUnloadedDays(at position: Double) -> Bool {
+        guard let serverRuler, let axis else { return false }
+        let mapping = axis.mapping(pointsPerBar: pointsPerBar, pointCount: serverRuler.count, interval: interval)
+        let needle = mapping.coordinate(at: serverRuler.index(forSourcePosition: position))
+        let lower = mapping.index(at: needle - halfWindow), upper = mapping.index(at: needle + halfWindow)
+        let days = serverRuler.loadingDays
+        let next = HistoryLandmarks.lowerBound(days.count) { days[$0].range.upperBound > lower }
+        return next < days.count && days[next].range.lowerBound < upper
+    }
+
     func needsFit(at position: Double, since previous: Double?, count: Int? = nil) -> Bool {
         guard let previous else { return true }
         if let serverRuler, let axis {

@@ -24,6 +24,8 @@ final class HistoryPlaybackModel {
     private(set) var serverRouteDays: Set<Date> = []
     private(set) var serverPublicationRevision = 0
     private(set) var cameraIntentRevision = 0
+    // History has arrived under a needle that had no marker, or a waiting one: the map flies to it.
+    private(set) var arrivalRevision = 0
     @ObservationIgnored private var publishingServerResult = false
     @ObservationIgnored private var requestedCameraCenter: ReplayCoordinate?
     @ObservationIgnored private var serverSnapshotRevision = 0
@@ -688,7 +690,11 @@ final class HistoryPlaybackModel {
         publishingServerResult = false
         // A publication keeps the camera where a placed marker left it, but history arriving under a waiting
         // needle is where the marker now is: the map sat on the old place until the ruler was nudged.
-        if !placed, !awaitingHistory, let pose = storedRenderPose { requestedCameraCenter = pose.coordinate }
+        if !placed, !awaitingHistory, isBrowsing, let pose = storedRenderPose {
+            requestedCameraCenter = pose.coordinate
+            // A waiting Go To or trip makes its own flight.
+            if !navigationPending { arrivalRevision &+= 1 }
+        }
         if navigationPending { _ = applyNavigationRequest() }
         // Keep bounds ready for the next explicit fit; the publication revision keeps this data-only.
         refreshReplayFrame()

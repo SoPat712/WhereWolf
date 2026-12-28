@@ -433,6 +433,7 @@ struct NativeMapSurface: UIViewRepresentable {
     var replayFlights: [DawarichFlight] = []
     var replayPublicationRevision = 0
     var replayCameraIntent = 0
+    var replayArrival = 0
     // An explicit settled interval can also drive day tracks whose raw points are not loaded.
     var replaySecondsPerBar: TimeInterval? = nil
     var replayUsesDayTracks = false
@@ -866,6 +867,9 @@ struct NativeMapSurface: UIViewRepresentable {
         private var flightRenderLog = ReplayFlightRenderLog()
 #endif
         private var replayDetached: Bool { parent.replayActive && !parent.replayFollowing && !parent.replayOverview }
+        private var replayHasNoMarker: Bool {
+            parent.replayActive && parent.replayFollowing && !parent.replayOverview && parent.selected == nil
+        }
 
         init(_ parent: NativeMapSurface, liveHeading: LiveHeadingController? = nil) {
             let liveHeading = liveHeading ?? LiveHeadingController()
@@ -900,7 +904,12 @@ struct NativeMapSurface: UIViewRepresentable {
             let wasRulerVisible = self.parent.scenePhase == .active && self.parent.pageActive && self.parent.rulerZoomActive
             let historyWindowChanged = parent.replayHistoryInterval != self.parent.replayHistoryInterval
             let replayModeChanged = parent.replayActive != self.parent.replayActive
+            // A publication holds the camera, except one that brings the history a waiting marker was for. A map the
+            // user moved stays where they left it, and a fitted frame refits from its own new bounds.
+            let arrival = parent.replayActive && self.parent.replayActive && parent.replayArrival != self.parent.replayArrival
+                && (parent.replayFollowing || parent.replayOverview) && !interacting && !hasMapContact
             let shelfNavigation = parent.replayNavigationAction != self.parent.replayNavigationAction
+                || (arrival && !parent.replayOverview)
             let cameraAction = shelfNavigation || parent.replayCameraAction != self.parent.replayCameraAction
                 || parent.recenterAction != self.parent.recenterAction
             if parent.replayActive, self.parent.replayActive, !cameraAction,
@@ -910,7 +919,7 @@ struct NativeMapSurface: UIViewRepresentable {
             let publication = parent.replayPublicationRevision != self.parent.replayPublicationRevision
             let routeNavigation = cameraAction || replayModeChanged
                 || (!publication && parent.replayPosition != self.parent.replayPosition)
-            let navigation = cameraAction || replayModeChanged
+            let navigation = cameraAction || replayModeChanged || arrival
                 || parent.replayCameraIntent != self.parent.replayCameraIntent
                 || parent.scenePhase != self.parent.scenePhase || parent.pageActive != self.parent.pageActive
                 || parent.rulerZoomActive != self.parent.rulerZoomActive
@@ -1039,7 +1048,7 @@ struct NativeMapSurface: UIViewRepresentable {
             }
             let restoredRuler = holdsCameraForPublication ? false
                 : updateRulerZoom(on: map, wasVisible: wasRulerVisible, liveFlight: liveFlight,
-                                  cameraAction: shelfNavigation && parent.replayActive)
+                                  cameraAction: shelfNavigation && parent.replayActive, arrival: arrival)
             if !restoredRuler && !holdsCameraForPublication {
                 if cameraAction {
                     applyPosition(map, animated: (scaledRuler == nil || shelfNavigation) && visible && !UIAccessibility.isReduceMotionEnabled, force: true)
@@ -1783,6 +1792,7 @@ struct NativeMapSurface: UIViewRepresentable {
 
         private func applyPosition(_ map: MKMapView, animated: Bool, force: Bool = false) {
             if applyFlightFraming(on: map) { return }
+            if replayHasNoMarker, scaledRuler != nil, !force { return }
             let next: Request
             if parent.replayOverview, parent.replayRoute != nil {
                 next = .overview(parent.replayFrame.map(ObjectIdentifier.init))
@@ -2050,7 +2060,7 @@ struct NativeMapSurface: UIViewRepresentable {
         }
 
         private func updateRulerZoom(on map: MKMapView, wasVisible: Bool, liveFlight: Bool = false,
-                                     cameraAction: Bool = false) -> Bool {
+                                     cameraAction: Bool = false, arrival: Bool = false) -> Bool {
             let visible = parent.scenePhase == .active && parent.pageActive && parent.rulerZoomActive
             let following = rulerFollowing
             if let frame = rulerScaleFrame, visible, following,
@@ -2064,6 +2074,8 @@ struct NativeMapSurface: UIViewRepresentable {
                 resetRulerScaleFits()
             }
             let source = rulerFitSource(on: map)
+            // A stretch without a marker, such as days still to download, has nothing to fit: the last fit stays.
+            if replayHasNoMarker, visible, following, source == nil, scaledRuler != nil, parent.rulerZoom != nil { return false }
             let zoom = visible && following && source != nil ? parent.rulerZoom : nil
             guard let zoom else {
                 if !parent.replayActive, parent.rulerZoomActive, parent.rulerZoom == nil, rulerScaleFrame == nil {
@@ -2109,6 +2121,7 @@ struct NativeMapSurface: UIViewRepresentable {
             let starting = scaledRuler == nil
             let immediate = starting && (rulerZoomWasSuspended || !wasVisible || liveFlight)
             beginRulerZoom(on: map)
+            let sameScale = scaledRuler?.pointsPerBar == zoom.pointsPerBar && scaledRuler?.frameRange == zoom.frameRange
             // Cache publication and a changing average interval are data updates, not new scale requests.
             // Keep the anchored fit until the needle/newest end travels half a blended window.
             if scaledRuler?.pointsPerBar != zoom.pointsPerBar || scaledRuler?.visibleBars != zoom.visibleBars
@@ -2130,8 +2143,13 @@ struct NativeMapSurface: UIViewRepresentable {
             }
             rulerFitPosition = source.position
             rulerLiveFitID = parent.replayActive ? nil : parent.liveRulerGeometry?.pointIDs.last
-            guard let distance = cachedRulerScaleDistance(for: zoom, source: source)
+            guard var distance = cachedRulerScaleDistance(for: zoom, source: source)
                 ?? rulerZoomDistance(zoom, on: map, source: source) else { return false }
+            if !starting {
+                let current = rulerDistanceEase?.to ?? map.camera.centerCoordinateDistance
+                if arrival { distance = current }
+                else if sameScale, zoom.reachesUnloadedDays(at: source.position) { distance = max(current, distance) }
+            }
             if immediate || cameraAction {
                 // An explicit navigation animates pan and the destination's fitted zoom in one camera transition.
                 stopRulerZoom()

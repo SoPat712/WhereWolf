@@ -512,7 +512,12 @@ these rules exist because the obvious alternative failed.
   Reduce Motion), the camera keeps its center and the needle stays in the stretch still loading. Arriving points
   resume the marker and any pending play. Dropping the pose removed the marker and moved the map.
   History that arrives under a needle with no marker, or a waiting one, also moves the camera to the marker: it used
-  to stay put until the ruler was nudged. A publication under a placed marker still leaves the camera alone.
+  to stay put until the ruler was nudged. `arrivalRevision` tells the map, which otherwise holds its camera through every
+  publication, to fly there as a tapped day does. A publication under a placed marker still leaves the camera alone, and
+  so does any arrival after the map was moved by hand. At coarser scales a needle over days still to arrive has no marker
+  and nothing to fit, so the map keeps its last fit until they do. An arrival moves the map at the zoom it has, and while
+  part of the fitted window is still on the server a refit may zoom out but not in: the few hours loaded around the
+  needle used to pull a week's view down to a street.
   Each arriving page changes the snapshot, and a long history takes longer to project than a page takes to arrive:
   a projection in flight finishes and publishes, and one more runs for the newest snapshot (`queuedServerRebuild`).
   New phone fixes let it publish too and join the next build; only expiry, full snapshots and source changes discard it.
@@ -524,7 +529,7 @@ these rules exist because the obvious alternative failed.
   At most two arriving days nearest the needle draw from their start over 0.8 seconds, then hand off after MapKit
   confirms a render begun after installation; other days appear natively. Camera motion finishes arrivals immediately.
   Loading bars fade in over 0.22 seconds; Reduce Motion appears immediately. Publication preserves the needle and camera:
-  only explicit navigation fits newly arrived geometry.
+  only explicit navigation, or history a marker was waiting for, moves the map.
   `CombinedHistoryDaySummaryProvider` gives Go To phone totals inside its window and server totals
   outside, including unknown days. Calendar month/day and navigation requests have separate scopes;
   `HistoryNavigationRequest` waits for needle coverage or the requested summaries/tracks, and cancels on manual navigation.
