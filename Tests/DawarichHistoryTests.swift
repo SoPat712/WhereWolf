@@ -84,6 +84,7 @@ final class DawarichHistoryTests: XCTestCase {
             XCTAssertEqual(mock.query["start_at"], "2026-03-08T05:00:00Z")
             XCTAssertEqual(mock.query["end_at"], "2026-03-09T03:59:59Z")
             XCTAssertEqual(mock.query["per_page"], "1000")
+            XCTAssertNil(mock.query["slim"], "Accuracy, altitude and battery come only with full rows")
             XCTAssertEqual(mock.query["order"], "asc")
             XCTAssertEqual(mock.query["mask_privacy_zones"], "true")
             let page = Int(mock.query["page"]!)!
@@ -102,7 +103,9 @@ final class DawarichHistoryTests: XCTestCase {
         let start = date("2026-05-01T12:00:00Z"), end = date("2026-05-01T13:00:00Z")
         let window = ServerHistoryWindow(start: start, end: end)
         HistoryTestProtocol.handler = { mock in
-            XCTAssertNil(mock.query["slim"])
+            XCTAssertEqual(mock.query["slim"], "true", "The trail reads coordinates, times and speeds only")
+            XCTAssertEqual(mock.query["per_page"], "5000")
+            XCTAssertEqual(mock.query["mask_privacy_zones"], "true")
             XCTAssertEqual(mock.query["end_at"], "2026-05-01T12:59:59Z")
             mock.respond(headers: ["X-Current-Page": mock.query["page"]!, "X-Total-Pages": "2"],
                          object: [self.point(id: Int(mock.query["page"]!)!, at: start.addingTimeInterval(60))])
@@ -812,24 +815,39 @@ final class ServerHistoryPlanTests: XCTestCase {
         return value
     }
 
-    func testNeedleWindowThenAlternatingWideningRings() {
-        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_790_000_000))
-        let needle = day.addingTimeInterval(12 * 3_600)
-        let windows = ServerHistoryPlan.windows(on: day, around: needle, calendar: calendar)
-        XCTAssertEqual(windows.map { $0.start.timeIntervalSince(needle) }, [-1800, 1800, -7200, 7200, -21600, 21600, -43200])
-        XCTAssertEqual(windows.map { $0.end.timeIntervalSince(needle) }, [1800, 7200, -1800, 21600, -7200, 43200, -21600])
-        XCTAssertEqual(ServerHistoryWindow.merged(windows), [.init(start: day, end: day.addingTimeInterval(86_400))])
+    func testADayLoadsTheNeedlesHoursThenBothSidesAndANeighborWhole() {
+        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_790_000_000)), end = day.addingTimeInterval(86_400)
+        func hours(_ from: Double, _ to: Double) -> ServerHistoryWindow {
+            .init(start: day.addingTimeInterval(from * 3_600), end: day.addingTimeInterval(to * 3_600))
+        }
+        let windows = ServerHistoryPlan.windows(on: day, around: day.addingTimeInterval(12.75 * 3_600), calendar: calendar)
+        XCTAssertEqual(windows, [hours(11, 14), hours(14, 24), hours(0, 11)], "The nearer side first")
+        XCTAssertEqual(ServerHistoryPlan.windows(on: day, around: day.addingTimeInterval(12.25 * 3_600), calendar: calendar).first,
+                       windows.first, "Scrolling within an hour keeps its request")
+        XCTAssertEqual(ServerHistoryPlan.windows(on: day, around: day.addingTimeInterval(60), calendar: calendar),
+                       [hours(0, 2), hours(2, 24)])
+        XCTAssertEqual(ServerHistoryPlan.windows(on: day, around: end.addingTimeInterval(-60), calendar: calendar),
+                       [hours(22, 24), hours(0, 22)])
+        for outside in [day.addingTimeInterval(-60), end] {
+            XCTAssertEqual(ServerHistoryPlan.windows(on: day, around: outside, calendar: calendar), [hours(0, 24)])
+        }
     }
 
-    func testTravelDirectionBreaksDistanceTiesWithoutSkippingCentralWindow() {
+    func testScrollingBackLoadsThePastBeforeTheStretchAlreadyPassed() {
         let day = calendar.startOfDay(for: Date(timeIntervalSince1970: 1_790_000_000))
-        let needle = day.addingTimeInterval(12 * 3_600)
+        let needle = day.addingTimeInterval(12.75 * 3_600)
         let forward = ServerHistoryPlan.windows(on: day, around: needle, calendar: calendar, direction: 1)
         let backward = ServerHistoryPlan.windows(on: day, around: needle, calendar: calendar, direction: -1)
-        XCTAssertEqual(forward.first, backward.first)
-        XCTAssertEqual(forward[1], backward[2])
-        XCTAssertEqual(forward[3], backward[4])
-        XCTAssertEqual(forward[5], backward[6])
+        XCTAssertEqual(forward.first, backward.first, "The needle's own hours always come first")
+        XCTAssertEqual(forward[1].start, forward[0].end)
+        XCTAssertEqual(backward[1].end, backward[0].start)
+        let days = (-2...2).map { calendar.date(byAdding: .day, value: $0, to: day)! }
+        XCTAssertEqual(ServerHistoryPlan.orderedDays(days, around: needle, calendar: calendar, direction: -1),
+                       [days[2], days[1], days[0], days[3], days[4]])
+        XCTAssertEqual(ServerHistoryPlan.orderedDays(days, around: needle, calendar: calendar, direction: 1),
+                       [days[2], days[3], days[4], days[1], days[0]])
+        XCTAssertEqual(ServerHistoryPlan.orderedDays(days, around: needle, calendar: calendar),
+                       [days[2], days[3], days[1], days[4], days[0]], "At rest it spreads out both ways")
     }
 
     func testRetargetStartsNewCentralHourAheadOfDistantLargeWindowCheckpoint() {
@@ -839,7 +857,7 @@ final class ServerHistoryPlanTests: XCTestCase {
                                                coveredUntil: day.addingTimeInterval(600))
         let needle = day.addingTimeInterval(5 * 3_600)
         let requests = ServerHistoryPlan.pendingWindows(on: day, around: needle, calendar: calendar, progress: [saved])
-        XCTAssertEqual(requests.first, .init(start: needle.addingTimeInterval(-1800), end: needle.addingTimeInterval(1800)))
+        XCTAssertEqual(requests.first, .init(start: needle.addingTimeInterval(-3_600), end: needle.addingTimeInterval(7_200)))
         XCTAssertFalse(requests.contains(old), "Do not page through midnight to reach a new five-AM needle")
         XCTAssertTrue(requests.allSatisfy { $0.start >= saved.coveredUntil }, "Keep the already received prefix")
     }
@@ -905,14 +923,14 @@ final class ServerHistoryFetchTests: XCTestCase {
             }
             guard raw.increment() == 1 else { return } // Hold expansion to isolate the first useful paint.
             let formatter = ISO8601DateFormatter()
-            XCTAssertEqual(formatter.date(from: mock.query["start_at"]!), needle.addingTimeInterval(-1800))
-            XCTAssertEqual(formatter.date(from: mock.query["end_at"]!), needle.addingTimeInterval(1799))
-            XCTAssertNil(mock.query["slim"])
-            XCTAssertEqual(mock.query["per_page"], "1000")
+            XCTAssertEqual(formatter.date(from: mock.query["start_at"]!), needle.addingTimeInterval(-3_600))
+            XCTAssertEqual(formatter.date(from: mock.query["end_at"]!), needle.addingTimeInterval(7_199))
+            XCTAssertEqual(mock.query["slim"], "true")
+            XCTAssertEqual(mock.query["per_page"], "5000")
             XCTAssertNil(mock.query["fields"])
             let rows = fixture.filter {
                 let time = $0["timestamp"] as! Double
-                return time >= needle.timeIntervalSince1970 - 1800 && time < needle.timeIntervalSince1970 + 1800
+                return time >= needle.timeIntervalSince1970 - 3_600 && time < needle.timeIntervalSince1970 + 7_200
             }
             completed.increment()
             mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "1"], object: rows)
@@ -925,7 +943,7 @@ final class ServerHistoryFetchTests: XCTestCase {
                 didPaint = true
                 XCTAssertEqual(completed.value, 1, "First paint must not wait for twenty whole-day pages")
                 XCTAssertLessThanOrEqual(raw.value, 2, "Only the central window and one pending expansion may start before paint")
-                XCTAssertEqual(self.store.snapshot.points[day]?.count, 900)
+                XCTAssertEqual(self.store.snapshot.points[day]?.count, 2_700)
                 XCTAssertEqual(self.store.daySummary(on: day)?.state, .partial)
                 XCTAssertFalse(self.store.snapshot.contains(day))
                 XCTAssertTrue(self.store.snapshot.contains(needle))
@@ -951,7 +969,7 @@ final class ServerHistoryFetchTests: XCTestCase {
                 mock.onStop = { stopped.fulfill() }
                 first.fulfill()
             } else {
-                XCTAssertEqual(ISO8601DateFormatter().date(from: mock.query["start_at"]!), next.addingTimeInterval(-1800))
+                XCTAssertEqual(ISO8601DateFormatter().date(from: mock.query["start_at"]!), next.addingTimeInterval(-3_600))
                 second.fulfill()
             }
         }
@@ -959,6 +977,74 @@ final class ServerHistoryFetchTests: XCTestCase {
         await fulfillment(of: [first], timeout: 2)
         store.request(.init(range: next...next, needle: next, resolution: .points, direction: 1, moving: true))
         await fulfillment(of: [stopped, second], timeout: 2)
+        await finish()
+    }
+
+    func testTheTrailArrivesFirstThenTheDetailsAtTheNeedle() async throws {
+        let day = day, needle = needle, order = HistoryRequestLog()
+        let detailed = expectation(description: "Details arrived")
+        HistoryTestProtocol.handler = { mock in
+            guard mock.request.url?.path == "/api/v1/points" else { mock.respond(status: 401, object: [:]); return }
+            var row: [String: Any] = ["id": 9, "timestamp": needle.timeIntervalSince1970, "latitude": "40.1",
+                                      "longitude": "-73.2", "velocity": "3.5"]
+            guard let text = mock.query["start_at"], let start = ISO8601DateFormatter().date(from: text) else {
+                mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "1"], object: [row]); return
+            }
+            order.append(mock.query)
+            if mock.query["slim"] == nil { row["accuracy"] = 6; row["altitude"] = 24; row["battery"] = 80 }
+            let end = ISO8601DateFormatter().date(from: mock.query["end_at"]!)!
+            let rows = needle >= start && needle <= end ? [row] : []
+            mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": rows.isEmpty ? "0" : "1"], object: rows)
+        }
+        configure(.init(range: day...day.addingTimeInterval(86_399), needle: needle, resolution: .points))
+        var done = false
+        let observer = NotificationCenter.default.addObserver(forName: .serverHistoryChanged, object: store, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !done, self.store.snapshot.points[day]?.first?.payload?.accuracy == 6 else { return }
+                done = true; detailed.fulfill()
+            }
+        }
+        await fulfillment(of: [detailed], timeout: 5)
+        NotificationCenter.default.removeObserver(observer)
+        XCTAssertEqual(order.values.prefix(4).map { $0["slim"] }, ["true", "true", "true", nil],
+                       "The whole visible day draws before accuracy, altitude and battery are read")
+        XCTAssertEqual(store.snapshot.points[day]?.count, 1, "Details fill in the point; they do not add another")
+        XCTAssertEqual(store.snapshot.points[day]?.first?.payload?.speed, 3.5)
+        XCTAssertEqual(store.snapshot.points[day]?.first?.payload?.altitude, 24)
+        XCTAssertEqual(store.daySummary(on: day)?.state, .loaded)
+        await finish()
+    }
+
+    func testAPageForTheVisibleStretchFinishesWhileTheTimelineMoves() async {
+        let started = expectation(description: "Window requested"), kept = expectation(description: "Window kept")
+        let day = day, needle = needle, raw = HistoryTestCounter(), stops = HistoryTestCounter()
+        var pending: HistoryTestProtocol?
+        HistoryTestProtocol.handler = { mock in
+            guard mock.request.url?.path == "/api/v1/points" else { mock.respond(status: 401, object: [:]); return }
+            if mock.query["start_at"] == nil {
+                mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "1"],
+                             object: [["id": 1, "timestamp": day.timeIntervalSince1970, "latitude": 40, "longitude": -73]])
+            } else if raw.increment() == 1 {
+                pending = mock
+                mock.onStop = { stops.increment() }
+                started.fulfill()
+            } else if raw.value == 2 { kept.fulfill() }
+        }
+        func demand(_ hours: Double) -> ServerHistoryDemand {
+            let time = needle.addingTimeInterval(hours * 3_600)
+            return .init(range: time.addingTimeInterval(-7_200)...time.addingTimeInterval(7_200), needle: time,
+                         resolution: .points, direction: -1, moving: true)
+        }
+        configure(demand(0))
+        await fulfillment(of: [started], timeout: 2)
+        for step in 1...8 { store.request(demand(Double(step) * -0.25)) }
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(stops.value, 0, "Moving the needle must not throw away a page that is still on screen")
+        XCTAssertEqual(raw.value, 1)
+        pending?.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "1"],
+                         object: [["id": 2, "timestamp": needle.timeIntervalSince1970, "latitude": 40, "longitude": -73]])
+        await fulfillment(of: [kept], timeout: 2)
+        XCTAssertEqual(store.snapshot.points[day]?.count, 1)
         await finish()
     }
 
@@ -1006,7 +1092,7 @@ final class ServerHistoryFetchTests: XCTestCase {
         let resumed = expectation(description: "Second page resumed")
         let needle = needle, day = day
         let initialPages = HistoryTestCounter(), secondPages = HistoryTestCounter()
-        let start = needle.addingTimeInterval(-1800)
+        let start = needle.addingTimeInterval(-3_600)
         HistoryTestProtocol.handler = { mock in
             guard mock.request.url?.path == "/api/v1/points" else {
                 if mock.request.url?.path != "/api/v1/maps/statistics" { mock.respond(status: 401, object: [:]) }
@@ -1123,7 +1209,7 @@ final class ServerHistoryFetchTests: XCTestCase {
         await finish()
     }
 
-    func testIdleDayCellPrefetchesOnlyCentralHourAfterVisibleSummaryAndTrack() async {
+    func testRestingDayCellReadsOnlyTheNeedlesHoursAfterVisibleSummaryAndTrack() async {
         let prefetched = expectation(description: "Idle central hour requested")
         let day = day, needle = needle, summaries = HistoryTestCounter(), tracks = HistoryTestCounter()
         HistoryTestProtocol.handler = { mock in
@@ -1135,8 +1221,8 @@ final class ServerHistoryFetchTests: XCTestCase {
                 } else {
                     XCTAssertEqual(summaries.value, 1)
                     XCTAssertEqual(tracks.value, 1)
-                    XCTAssertEqual(ISO8601DateFormatter().date(from: mock.query["start_at"]!), needle.addingTimeInterval(-1800))
-                    XCTAssertEqual(ISO8601DateFormatter().date(from: mock.query["end_at"]!), needle.addingTimeInterval(1799))
+                    XCTAssertEqual(ISO8601DateFormatter().date(from: mock.query["start_at"]!), needle.addingTimeInterval(-3_600))
+                    XCTAssertEqual(ISO8601DateFormatter().date(from: mock.query["end_at"]!), needle.addingTimeInterval(7_199))
                     prefetched.fulfill()
                 }
             case "/api/v1/maps/statistics":
@@ -1148,7 +1234,7 @@ final class ServerHistoryFetchTests: XCTestCase {
             default: mock.respond(status: 401, object: [:])
             }
         }
-        configure(.init(range: day...day.addingTimeInterval(86_399), needle: needle, resolution: .days), idleDelay: 0)
+        configure(.init(range: day...day.addingTimeInterval(86_399), needle: needle, resolution: .days))
         await fulfillment(of: [prefetched], timeout: 2)
         await finish()
     }

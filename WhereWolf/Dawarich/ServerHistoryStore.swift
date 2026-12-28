@@ -97,23 +97,35 @@ enum ServerHistoryPlan {
         return max(0.001, max(window.start.timeIntervalSince(needle), needle.timeIntervalSince(window.end)))
     }
 
+    // Three clock hours around the needle paint first, then the rest of the day on each side; a day the needle is not
+    // in comes whole. Windows start on the hour, so scrolling within one keeps its request instead of starting over.
     static func windows(on day: Date, around needle: Date, calendar: Calendar, direction: Int = 0) -> [ServerHistoryWindow] {
         guard let end = calendar.date(byAdding: .day, value: 1, to: day) else { return [] }
-        let center = Date(timeIntervalSince1970: min(end.timeIntervalSince1970 - 1,
-            max(day.timeIntervalSince1970, floor(needle.timeIntervalSince1970 + 0.0001))))
-        var covered: [ServerHistoryWindow] = [], result: [ServerHistoryWindow] = []
-        for radius in [1_800.0, 7_200, 21_600, end.timeIntervalSince(day)] {
-            let span = ServerHistoryWindow(start: max(day, center.addingTimeInterval(-radius)),
-                                           end: min(end, center.addingTimeInterval(radius)))
-            let additions = span.subtracting(covered).sorted { a, b in
-                let left = distance(a, from: needle), right = distance(b, from: needle)
-                if left != right { return left < right }
-                return direction >= 0 ? a.start > b.start : a.start < b.start
-            }
-            result += additions
-            covered = ServerHistoryWindow.merged(covered + [span])
+        let whole = ServerHistoryWindow(start: day, end: end)
+        guard whole.contains(needle) else { return [whole] }
+        let hour = day.addingTimeInterval(floor(needle.timeIntervalSince(day) / 3_600) * 3_600)
+        let center = ServerHistoryWindow(start: max(day, hour.addingTimeInterval(-3_600)),
+                                         end: min(end, hour.addingTimeInterval(7_200)))
+        return [center] + whole.subtracting([center]).sorted {
+            let left = reach($0, from: needle, direction: direction), right = reach($1, from: needle, direction: direction)
+            if left != right { return left < right }
+            return direction >= 0 ? $0.start > $1.start : $0.start < $1.start
         }
-        return result
+    }
+
+    // Loading spreads out from the needle. While the timeline moves one way, a stretch already passed counts as
+    // four times as far, so what comes next arrives first and what was passed still follows.
+    static func reach(_ window: ServerHistoryWindow, from needle: Date, direction: Int) -> TimeInterval {
+        let distance = distance(window, from: needle)
+        let passed = direction > 0 ? window.end <= needle : direction < 0 && window.start >= needle
+        return passed ? distance * 4 : distance
+    }
+
+    // Accuracy, altitude and battery are read for the hour and a half around the needle.
+    static func detailWindow(on day: Date, around needle: Date, calendar: Calendar) -> ServerHistoryWindow? {
+        guard let end = calendar.date(byAdding: .day, value: 1, to: day), needle >= day, needle < end else { return nil }
+        let half = day.addingTimeInterval(floor(needle.timeIntervalSince(day) / 1_800) * 1_800)
+        return .init(start: max(day, half.addingTimeInterval(-1_800)), end: min(end, half.addingTimeInterval(3_600)))
     }
 
     static func pendingWindows(on day: Date, around needle: Date, calendar: Calendar, direction: Int = 0,
@@ -136,8 +148,8 @@ enum ServerHistoryPlan {
 
     static func orderedDays(_ days: [Date], around needle: Date, calendar: Calendar, direction: Int = 0) -> [Date] {
         days.sorted { a, b in
-            let left = distance(.init(start: a, end: calendar.date(byAdding: .day, value: 1, to: a)!), from: needle)
-            let right = distance(.init(start: b, end: calendar.date(byAdding: .day, value: 1, to: b)!), from: needle)
+            let left = reach(.init(start: a, end: calendar.date(byAdding: .day, value: 1, to: a)!), from: needle, direction: direction)
+            let right = reach(.init(start: b, end: calendar.date(byAdding: .day, value: 1, to: b)!), from: needle, direction: direction)
             if left != right { return left < right }
             return direction >= 0 ? a > b : a < b
         }
@@ -178,6 +190,7 @@ final class ServerHistoryStore: ServerHistorySource {
     @ObservationIgnored private var downloaded: [Date: [ServerHistoryPoint]] = [:]
     @ObservationIgnored private var progress: [Date: [ServerHistoryWindowProgress]] = [:]
     @ObservationIgnored private var hydrated = Set<Date>()
+    @ObservationIgnored private var detailed: [Date: [ServerHistoryWindow]] = [:]
     @ObservationIgnored private var viewed: [Date] = []
     @ObservationIgnored private var retryAfter: [Work: Date] = [:]
     @ObservationIgnored private var publishedLoading = Set<Date>()
@@ -196,19 +209,20 @@ final class ServerHistoryStore: ServerHistorySource {
     @ObservationIgnored private var applicationObservers: [NSObjectProtocol] = []
 
     private enum Work: Hashable {
-        case hydrate(Date), points(Date, ServerHistoryWindow), summary(Date), track(Date)
+        case hydrate(Date), points(Date, ServerHistoryWindow), details(Date, ServerHistoryWindow), summary(Date), track(Date)
 
         var logName: String {
             switch self {
             case .hydrate: "hydrate"
             case .points: "points"
+            case .details: "details"
             case .summary: "summary"
             case .track: "track"
             }
         }
         var day: Date {
             switch self {
-            case .hydrate(let day), .points(let day, _), .summary(let day), .track(let day): return day
+            case .hydrate(let day), .points(let day, _), .details(let day, _), .summary(let day), .track(let day): return day
             }
         }
     }
@@ -411,7 +425,7 @@ final class ServerHistoryStore: ServerHistorySource {
         trackRequestsSuspended = false
         idleWork?.cancel(); idleWork = nil; retryWork?.cancel(); retryWork = nil
         setup = nil; bootstrap = nil; worker = nil; active = nil; workerID = UUID()
-        downloaded.removeAll(); progress.removeAll(); hydrated.removeAll(); viewed.removeAll()
+        downloaded.removeAll(); progress.removeAll(); hydrated.removeAll(); detailed.removeAll(); viewed.removeAll()
         demands.removeAll(); tracks.removeAll(); retryAfter.removeAll()
         idleDemand = nil; prefetch = nil; refreshedToday = false
         remoteEnabled = false; client = nil; clientVersion = nil
@@ -509,10 +523,11 @@ final class ServerHistoryStore: ServerHistorySource {
             }
             let interval: ServerHistoryWindow
             if case .points(_, let window) = work { interval = window }
+            else if case .details(_, let window) = work { interval = window }
             else { interval = .init(start: work.day, end: calendar.date(byAdding: .day, value: 1, to: work.day)!) }
             // At rest the stretch after the needle comes first: it is what playback and reading reach next.
             let ahead = direction >= 0 ? interval.start >= needle : interval.end <= needle
-            var distance = ServerHistoryPlan.distance(interval, from: needle)
+            var distance = ServerHistoryPlan.reach(interval, from: needle, direction: direction)
             if case .points(let day, let window) = work,
                let checkpoint = progress[day]?.first(where: { $0.window == window && $0.nextPage > 0 }) {
                 distance = max(distance, abs(checkpoint.coveredUntil.timeIntervalSince(needle)))
@@ -545,21 +560,43 @@ final class ServerHistoryStore: ServerHistorySource {
             }
         }
         for demand in demands.values { plan(demand, level: demand.resolution.rawValue * 10) }
+        if let demand = demands[.ruler], demand.resolution == .points {
+            let day = calendar.startOfDay(for: demand.needle)
+            // The trail of the visible stretch comes first, then the details at the needle.
+            if let window = missingDetails(on: day, around: demand.needle) {
+                add(.details(day, window), level: 2, needle: demand.needle, direction: demand.direction)
+            }
+            // While the timeline moves, the next day that way starts before the ruler reaches it.
+            if demand.moving, demand.direction != 0,
+               let next = calendar.date(byAdding: .day, value: demand.direction,
+                                        to: demand.direction > 0 ? demand.range.upperBound : demand.range.lowerBound) {
+                plan(.init(range: next...next, needle: demand.needle, resolution: .points, direction: demand.direction,
+                           moving: true), level: 3)
+            }
+        }
+        // At a day-cell scale a resting needle still wants its marker. The hours around it are enough, unless the phone
+        // recorded nothing in them; then the rest of the day follows until a fix is found.
+        if let demand = demands[.ruler], demand.resolution == .days, !demand.moving, demand.range.contains(demand.needle),
+           demand.needle >= first, demand.needle <= clock() {
+            let day = calendar.startOfDay(for: demand.needle), summary = daySummary(on: day)
+            if !hydrated.contains(day) { add(.hydrate(day), level: 12, needle: demand.needle, direction: 0) }
+            else if summary?.state != .loaded, !(summary?.hasSummary == true && summary?.pointCount == 0) {
+                let covered = ServerHistoryWindow.merged((progress[day] ?? []).map(\.coverage))
+                if downloaded[day]?.isEmpty != false || !covered.contains(where: { $0.contains(demand.needle) }),
+                   let window = ServerHistoryPlan.pendingWindows(on: day, around: demand.needle, calendar: calendar,
+                                                                 progress: progress[day] ?? []).first {
+                    add(.points(day, window), level: 12, needle: demand.needle, direction: 0)
+                }
+            }
+        }
         if let prefetch, !prefetch.moving, prefetch.range.contains(prefetch.needle),
            prefetch.needle >= first, prefetch.needle <= clock() {
             let day = calendar.startOfDay(for: prefetch.needle)
-            if prefetch.resolution == .days {
-                // Only the central hour, never a whole raw day, at a day-cell scale.
-                if !hydrated.contains(day) { add(.hydrate(day), level: 40, needle: prefetch.needle, direction: 0) }
-                else if daySummary(on: day)?.state != .loaded,
-                        let window = ServerHistoryPlan.windows(on: day, around: prefetch.needle, calendar: calendar).first {
-                    let covered = (progress[day] ?? []).filter { $0.nextPage == 0 }.map(\.window)
-                    for missing in window.subtracting(covered) { add(.points(day, missing), level: 40, needle: prefetch.needle, direction: 0) }
-                }
-            } else if prefetch.resolution == .points {
+            if prefetch.resolution == .points {
                 let previous = calendar.date(byAdding: .day, value: -1, to: day)!
                 let next = calendar.date(byAdding: .day, value: 2, to: day)!.addingTimeInterval(-1)
-                plan(.init(range: previous...next, needle: prefetch.needle, resolution: .points), level: 40)
+                plan(.init(range: previous...next, needle: prefetch.needle, resolution: .points,
+                           direction: prefetch.direction), level: 40)
             }
         }
         // The remaining index advances from today backward, after every visible scope.
@@ -586,6 +623,27 @@ final class ServerHistoryStore: ServerHistorySource {
         }
     }
 
+    // Points from before details were read apart, and those read earlier, already carry them.
+    private func missingDetails(on day: Date, around needle: Date) -> ServerHistoryWindow? {
+        guard let window = ServerHistoryPlan.detailWindow(on: day, around: needle, calendar: calendar),
+              let points = downloaded[day],
+              !(detailed[day] ?? []).contains(where: { $0.start <= window.start && $0.end >= window.end }),
+              daySummary(on: day)?.state == .loaded
+                || window.subtracting((progress[day] ?? []).map(\.coverage)).isEmpty else { return nil }
+        let start = HistoryLandmarks.lowerBound(points.count) { points[$0].location.timestamp >= window.start }
+        let end = HistoryLandmarks.lowerBound(points.count) { points[$0].location.timestamp >= window.end }
+        guard start < end, points[start..<end].allSatisfy({ $0.payload?.accuracy == nil }) else { return nil }
+        return window
+    }
+
+    // A page still on its way for the visible stretch is worth finishing: dropping it at every nudge of the needle
+    // left a moving timeline with nothing.
+    private func isStillWanted(_ work: Work) -> Bool {
+        guard let demand = demands[.ruler], demand.resolution == .points,
+              case .points(_, let window) = work else { return false }
+        return window.start <= demand.range.upperBound && window.end > demand.range.lowerBound
+    }
+
     private func schedule() {
         guard setup != nil, available else { return }
         let loading = loadingDays()
@@ -593,7 +651,7 @@ final class ServerHistoryStore: ServerHistorySource {
         let ranked = rankedWork()
         if let active, worker != nil {
             // Retarget the producer without discarding already committed pages.
-            if ranked.first?.work != active { worker?.cancel() }
+            if ranked.first?.work != active, !isStillWanted(active) { worker?.cancel() }
             return
         }
         guard let work = ranked.first?.work else { scheduleRetry(); return }
@@ -650,12 +708,22 @@ final class ServerHistoryStore: ServerHistorySource {
                                                   expectedPages: previous?.totalPages)
             guard self.generation == generation, !Task.isCancelled else { return }
             try await cache.mergeWindow(page.points, on: day, endingAt: end, progress: page.progress)
-            let points = try await cache.points(on: day, touch: false)
             let windows = try await cache.windows(on: day), saved = try await cache.days()
             guard self.generation == generation, !Task.isCancelled else { return }
             replaceDays(saved)
-            downloaded[day] = points; progress[day] = windows; hydrated.insert(day)
+            // The day is already in memory: reading every point back from disk for each page took longer than the page.
+            downloaded[day] = Self.merged(downloaded[day] ?? [], with: page.points)
+            progress[day] = windows; hydrated.insert(day)
             touch(day); changed()
+        case .details(let day, let window):
+            guard let client else { return }
+            let points = try await client.detailedPoints(in: window)
+            guard self.generation == generation, !Task.isCancelled, downloaded[day] != nil else { return }
+            try await cache.storeDetails(points, on: day)
+            guard self.generation == generation, !Task.isCancelled, let current = downloaded[day] else { return }
+            detailed[day] = ServerHistoryWindow.merged((detailed[day] ?? []) + [window])
+            downloaded[day] = Self.merged(current, with: points)
+            changed()
         case .summary(let day):
             guard let client else { return }
             let summary = try await client.summary(on: day, calendar: calendar)
@@ -682,11 +750,21 @@ final class ServerHistoryStore: ServerHistorySource {
         }
     }
 
+    // The cache's order: time, then newest identifier first.
+    static func merged(_ current: [ServerHistoryPoint], with added: [ServerHistoryPoint]) -> [ServerHistoryPoint] {
+        guard !added.isEmpty else { return current }
+        let ids = Set(added.map(\.location.id))
+        return (current.filter { !ids.contains($0.location.id) } + added).sorted {
+            $0.location.timestamp == $1.location.timestamp
+                ? $0.location.id > $1.location.id : $0.location.timestamp < $1.location.timestamp
+        }
+    }
+
     private func replaceDays(_ values: [ServerHistoryDay]) {
         days = values
         let retained = Set(values.filter { $0.state == .loaded || $0.state == .partial }.map(\.day))
         for day in downloaded.keys where !retained.contains(day) {
-            downloaded.removeValue(forKey: day); progress.removeValue(forKey: day); hydrated.remove(day)
+            downloaded.removeValue(forKey: day); progress.removeValue(forKey: day); hydrated.remove(day); detailed[day] = nil
         }
         viewed.removeAll { !retained.contains($0) }
     }
@@ -701,7 +779,7 @@ final class ServerHistoryStore: ServerHistorySource {
         }
         while viewed.count > 90 {
             let removed = viewed.removeFirst()
-            downloaded.removeValue(forKey: removed); progress.removeValue(forKey: removed); hydrated.remove(removed)
+            downloaded.removeValue(forKey: removed); progress.removeValue(forKey: removed); hydrated.remove(removed); detailed[removed] = nil
         }
     }
 

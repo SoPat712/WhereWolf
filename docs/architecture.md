@@ -204,7 +204,8 @@ these rules exist because the obvious alternative failed.
   Cell, capsule, day-label, trip-band and No-data-band taps fit their clipped stretch toward 92% of
   the ruler within its scale limits and fit the same route on the map, recapturing its camera.
   A crumb instead zooms to its frame around the needle (`zoomRuler`): the frame's length takes 92% of the
-  ruler, or the share of it history reaches beside the needle, and the map fits the frame's route. The
+  ruler, or the share of it history reaches beside the needle, and the map fits the frame's route until the ruler moves: a drag follows the marker at the
+  scale's own zoom and letting go keeps it. The
   needle stays where it is, at Live too, so the crumbs keep naming the same week and day and the pill lands
   on the crumb tapped. Centering the frame moved the needle to its middle: the month's crumb turned Week 4
   into Week 2, and the part of a week recorded so far fitted as a single day. All takes twice the needle's
@@ -532,17 +533,23 @@ these rules exist because the obvious alternative failed.
   per-endpoint capability probes and saved-data fallback. Insights refuses redirects;
   history permits only the configured origin/path prefix. No request logs contain private data.
 - **Dawarich history**: `ServerHistoryStore` ranks requests by visible resolution, then needle distance.
-  Fine views fetch a central hour, then alternating 2-hour/6-hour/day windows, biased toward travel.
+  Loading spreads out from the needle: three clock hours around it, then the rest of its day on each side, then whole
+  neighboring days, nearest first. While a finger or playback moves the timeline, and after it lets go, a stretch
+  already passed counts as four times as far, so the way it was heading loads first; a jump has no direction. Windows
+  start on the hour and a page for the visible stretch finishes even when the needle moves on: windows centered on the
+  needle itself were canceled at every nudge, so a moving timeline received nothing. A moving timeline also starts the
+  next day that way once the visible stretch is in.
   Resolution follows the ruler's Mix level: raw points at the points and stops levels, summaries and
   tracks at day cells, only the day index at month and year cells; a pinch's displayed scale guides demand
   before it commits. Day views fetch exact
   `/maps/statistics` summaries and masked `/tracks`; month/year views and calendar months only summaries.
   Visible ruler/calendar scopes precede today's backward index fill. Requests wait while the app is in the
-  background (it stays awake there to record), and resume in the foreground; cached days still hydrate. Settled day views prefetch only the
-  needle's central hour; month/year views never prefetch raw points. `/tracks` has full, untimed geometry,
-  so it is not used as a cheap year-scale substitute. Raw points keep the full payload (replay reads accuracy,
-  altitude and battery, which `slim=true` omits) in fixed 1,000-point
-  pages (the server permits 10,000); integral half-open windows map to inclusive end-minus-one-second bounds.
+  background (it stays awake there to record), and resume in the foreground; cached days still hydrate. A resting day view reads the
+  needle's hours for its marker, and more of the day only while no fix is found; month/year views never read raw points. `/tracks` has full, untimed geometry,
+  so it is not used as a cheap year-scale substitute. The trail reads `slim=true` rows (place, time and
+  speed, masked like the full ones) in 5,000-point pages (the server permits 10,000). Full rows also carry the server's
+  address data, so accuracy, altitude and battery are read only for the hour and a half around the needle, after the
+  visible trail, and merged into its points; integral half-open windows map to inclusive end-minus-one-second bounds.
   Dawarich's `velocity` is already meters per second; never divide it by 3.6. Existing cached payloads
   recover speed from their retained raw velocity so older misconverted metadata corrects without a purge.
   Details uses the speedometer's mph/km/h preference and shows the selected timestamp without a loaded-point
@@ -568,8 +575,6 @@ these rules exist because the obvious alternative failed.
   resume the marker and any pending play. Dropping the pose removed the marker and moved the map.
   History that arrives under a needle with no marker, or a waiting one, also moves the camera to the marker: it used
   to stay put until the ruler was nudged. A publication under a placed marker still leaves the camera alone.
-  At rest and moving forward, equal-distance windows and days after the needle load before those behind it;
-  only a backward scrub prefers the past.
   Each arriving page changes the snapshot, and a long history takes longer to project than a page takes to arrive:
   a projection in flight finishes and publishes, and one more runs for the newest snapshot (`queuedServerRebuild`).
   New phone fixes let it publish too and join the next build; only expiry, full snapshots and source changes discard it.

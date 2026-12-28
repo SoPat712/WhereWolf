@@ -41,6 +41,8 @@ final class HistoryPlaybackModel {
     @ObservationIgnored private var serverRequestWork: DispatchWorkItem?
     @ObservationIgnored private var serverDemand: ServerHistoryDemand?
     @ObservationIgnored private var lastServerNeedle: Date?
+    // Which way a finger or playback last moved the timeline; it outlives the release, so loading keeps going that way.
+    @ObservationIgnored private var travelDirection = 0
     @ObservationIgnored private let serverDayRequester: ((ClosedRange<Date>?, ServerHistoryRequestSource) -> Void)?
     @ObservationIgnored private var pendingPlay = false
     @ObservationIgnored private var queuedPoints: [ServerHistoryPoint] = []
@@ -254,6 +256,7 @@ final class HistoryPlaybackModel {
                                          width: rulerWidth, pointCount: rulerPointCount, interval: rulerInterval)
         beginRulerInteraction()
         scrub(rulerPosition: fit.position, liveEdge: clock())
+        travelDirection = 0
         rulerFrameRange = fit.stretch.range
         rulerStep = fit.step
         endRulerInteraction(cancelled: false)
@@ -760,10 +763,11 @@ final class HistoryPlaybackModel {
         let needle = rulerTime ?? time
         let moving = isRulerInteracting || isPlaying || frame != nil
         let delta = lastServerNeedle.map { needle.timeIntervalSince($0) } ?? 0
-        let direction = isPlaying ? 1 : (delta == 0 ? (serverDemand?.direction ?? 0) : (delta > 0 ? 1 : -1))
+        if isPlaying { travelDirection = 1 }
+        else if isRulerInteracting, delta != 0 { travelDirection = delta > 0 ? 1 : -1 }
         lastServerNeedle = needle
         serverDemand = serverRange(in: start...end).map {
-            .init(range: $0, needle: needle, resolution: serverResolution, direction: moving ? direction : 0, moving: moving)
+            .init(range: $0, needle: needle, resolution: serverResolution, direction: travelDirection, moving: moving)
         }
         // Ruler frames only replace this mailbox. The scheduler runs off the frame
         // path, at most once per 150 ms while moving, and immediately after settling.
@@ -787,17 +791,13 @@ final class HistoryPlaybackModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
+    // Only a chosen frame (a crumb, a cell, Go To) fits the map to a whole stretch. Letting go of a drag keeps the
+    // zoom the drag had: fitting the visible ruler there threw the map out to the week or month on every release.
     private func refreshReplayFrame() {
         replayFrameGeneration &+= 1
-        guard !isRulerInteracting, isBrowsing, let ruler = serverRuler,
-              rulerFrameRange != nil || serverResolution != .points else { replayFrame = nil; return }
-        let range: ClosedRange<Double>
-        if let frame = rulerFrameRange { range = frame }
-        else {
-            let mapping = rulerLandmarks.rulerAxis.mapping(pointsPerBar: rulerStep, pointCount: rulerPointCount)
-            let needle = mapping.coordinate(at: Double(rulerPointCount) - rulerPlaybackPosition)
-            let half = rulerStep * Double(rulerWidth / 12) / 2
-            range = mapping.index(at: needle - half)...mapping.index(at: needle + half)
+        guard !isRulerInteracting, isBrowsing, let ruler = serverRuler, let range = rulerFrameRange else {
+            replayFrame = nil
+            return
         }
         guard let first = ruler.time(at: range.lowerBound), let last = ruler.time(at: range.upperBound) else { return }
         let generation = replayFrameGeneration, points = points, tracks = replayDayTracks, calendar = serverSnapshot.calendar
@@ -1302,6 +1302,7 @@ final class HistoryPlaybackModel {
     }
 
     func navigateRuler(to position: Double, liveEdge: Date) {
+        travelDirection = 0
         scrub(rulerPosition: position, liveEdge: liveEdge)
         // Navigation asks the camera to fly directly to its destination, not chase a scrub pose.
         stopScrubPresentation(sendFinal: false)
@@ -1445,6 +1446,7 @@ final class HistoryPlaybackModel {
         pinnedPlace = nil
         pendingPlay = false
         rulerStep = 1
+        travelDirection = 0
         isBrowsing = false
         selectedIndex = nil
         payload = nil

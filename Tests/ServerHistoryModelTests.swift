@@ -391,6 +391,51 @@ final class ServerHistoryModelTests: XCTestCase {
         }
     }
 
+    func testLettingGoOfADragKeepsItsZoom() async throws {
+        let model = model()
+        model.setConsumerActive(true)
+        model.setRulerWidth(400)
+        var loaded = snapshot(state: .loaded)
+        loaded.points[first] = [point(-1, first), point(-2, first.addingTimeInterval(7_200))].map { ServerHistoryPoint(location: $0) }
+        await apply(loaded, to: model)
+        model.fitRuler(HistoryRulerStretch(range: 0...0, title: "All", frame: .all))
+        for _ in 0..<100 where model.replayFrame == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertNotNil(model.replayFrame, "A chosen frame fits the map to its whole stretch")
+        let step = model.rulerStep
+        XCTAssertNotEqual(model.serverResolution, .points)
+        model.beginRulerInteraction()
+        XCTAssertNil(model.replayFrame)
+        model.scrub(rulerPosition: model.rulerPlaybackPosition + 40, liveEdge: now)
+        let zoom = model.rulerZoom
+        model.endRulerInteraction(cancelled: false)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(model.replayFrame, "Letting go fitted the whole visible ruler and threw the map out")
+        XCTAssertEqual(model.rulerStep, step)
+        XCTAssertEqual(model.rulerZoom?.pointsPerBar, zoom?.pointsPerBar)
+        XCTAssertNil(model.rulerZoom?.frameRange)
+    }
+
+    func testLoadingKeepsTheDirectionOfTheDragAfterItEnds() async throws {
+        let source = DemandLog(), phone = phone, now = now
+        let model = HistoryPlaybackModel(pointLoader: { _, done in done(phone) }, payloadLoader: { _, done in done([:]) },
+            places: { [] }, clock: { now }, serverHistory: source, queueLoader: { $0([]) })
+        model.setConsumerActive(true)
+        model.setRulerWidth(400)
+        await apply(snapshot(), to: model)
+        model.beginRulerInteraction()
+        model.scrub(rulerPosition: 200, liveEdge: now)
+        model.scrub(rulerPosition: 260, liveEdge: now)
+        model.endRulerInteraction(cancelled: false)
+        XCTAssertEqual(source.ruler?.direction, -1, "Scrolled back, so the past loads before what was passed")
+        XCTAssertEqual(source.ruler?.moving, false)
+        model.beginRulerInteraction()
+        model.scrub(rulerPosition: 240, liveEdge: now)
+        model.endRulerInteraction(cancelled: false)
+        XCTAssertEqual(source.ruler?.direction, 1)
+        model.fitRuler(HistoryRulerStretch(range: 0...0, title: "All", frame: .all))
+        XCTAssertEqual(source.ruler?.direction, 0, "A jump has no direction and loads outward both ways")
+    }
+
     func testScrubbingNewestServerRulerPointDuringPhoneExpiryKeepsTheMatchingFix() async throws {
         var current = now
         let samples = [point(1, current.addingTimeInterval(-86_370)), point(2, current.addingTimeInterval(-30))]
@@ -598,4 +643,17 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertTrue(days.isEmpty)
         XCTAssertNil(first)
     }
+}
+
+@MainActor
+private final class DemandLog: ServerHistorySource {
+    var snapshot = ServerHistorySnapshot()
+    private(set) var ruler: ServerHistoryDemand?
+    func request(_ demand: ServerHistoryDemand?, source: ServerHistoryRequestSource) { if source == .ruler { ruler = demand } }
+    func requestDays(in range: ClosedRange<Date>?, source: ServerHistoryRequestSource) {}
+    func points(on date: Date) async -> [RecordedLocation] { [] }
+    func requestStopNames(in range: ClosedRange<Date>?, source: ServerHistoryRequestSource) {}
+    func requestTracks(in range: ClosedRange<Date>) {}
+    func cancelPointRequests() {}
+    func cancelTrackRequests() {}
 }

@@ -207,6 +207,17 @@ actor ServerHistoryCache {
         try protectFiles()
     }
 
+    /// Adds the accuracy, altitude and battery of points whose trail is already stored. Coverage does not change.
+    func storeDetails(_ points: [ServerHistoryPoint], on day: Date) throws {
+        let handle = try selectedDatabase()
+        try Task.checkCancellation()
+        guard let state = try findDay(day, handle: handle)?.state, state == .loaded || state == .partial else { return }
+        try transaction(handle) {
+            for point in points { try writePoint(point, on: day, handle: handle) }
+        }
+        try protectFiles()
+    }
+
     /// Refresh a day already held in memory without decoding its disk payloads.
     func touch(_ day: Date) throws {
         guard let database else { return }

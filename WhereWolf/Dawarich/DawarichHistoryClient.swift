@@ -243,30 +243,32 @@ final class DawarichHistoryClient {
         return ServerHistoryDay(day: day, pointCount: Int(count), distance: distance)
     }
 
-    // Tagged 1.20–1.22 controllers cap per_page at 10,000. Raw points keep the full payload: replay reads their
-    // horizontal accuracy, altitude and battery, which slim=true omits; only tracks and statistics are coarse.
-    // Keep pages at 1,000 for a bounded first paint, and never change size mid-window.
-    static let pointPageSize = 1_000
+    // The trail needs only a place, a time and a speed, which slim=true returns masked and ordered like the full rows.
+    // Full rows add accuracy, altitude and battery, but also the server's address data, so they are read only around
+    // the needle. Servers cap per_page at 10,000. Never change a size mid-window.
+    static let trailPageSize = 5_000
+    static let detailPageSize = 1_000
 
-    func pointPage(in window: ServerHistoryWindow, page: Int = 1,
-                   expectedPages: Int? = nil) async throws -> ServerHistoryPointPage {
+    func pointPage(in window: ServerHistoryWindow, page: Int = 1, expectedPages: Int? = nil,
+                   details: Bool = false) async throws -> ServerHistoryPointPage {
         try checkSupported()
         guard window.start < window.end, page > 0,
               [window.start, window.end].allSatisfy({
                   $0.timeIntervalSince1970.isFinite && $0.timeIntervalSince1970.rounded(.down) == $0.timeIntervalSince1970
               }) else { throw DawarichHistoryError.invalidResponse }
+        let pageSize = details ? Self.detailPageSize : Self.trailPageSize
         let response = try await get("/api/v1/points", Self.range(window.start, window.end) + [
             URLQueryItem(name: "page", value: String(page)),
-            URLQueryItem(name: "per_page", value: String(Self.pointPageSize)),
+            URLQueryItem(name: "per_page", value: String(pageSize)),
             URLQueryItem(name: "order", value: "asc"),
             URLQueryItem(name: "mask_privacy_zones", value: "true")
-        ], priority: 0)
+        ] + (details ? [] : [URLQueryItem(name: "slim", value: "true")]), priority: 0)
         guard response.http.value(forHTTPHeaderField: "X-Current-Page").flatMap(Int.init) == page,
               let total = response.http.value(forHTTPHeaderField: "X-Total-Pages").flatMap(Int.init),
               total >= 0, total <= 100_000, total == 0 ? page == 1 : page <= total,
               expectedPages == nil || expectedPages == total else { throw DawarichHistoryError.invalidResponse }
         let points = try Self.decodePoints(response.data)
-        guard points.count <= Self.pointPageSize, (total == 0) == points.isEmpty,
+        guard points.count <= pageSize, (total == 0) == points.isEmpty,
               points.allSatisfy({ window.contains($0.location.timestamp) }),
               zip(points, points.dropFirst()).allSatisfy({ $0.0.location.timestamp <= $0.1.location.timestamp }) else {
             throw DawarichHistoryError.invalidResponse
@@ -284,11 +286,14 @@ final class DawarichHistoryClient {
         guard let end = calendar.date(byAdding: .day, value: 1, to: day) else {
             throw DawarichHistoryError.invalidResponse
         }
-        let window = ServerHistoryWindow(start: day, end: end)
+        return try await detailedPoints(in: ServerHistoryWindow(start: day, end: end))
+    }
+
+    func detailedPoints(in window: ServerHistoryWindow) async throws -> [ServerHistoryPoint] {
         var byID: [Int64: ServerHistoryPoint] = [:], page = 1
         var total: Int?
         repeat {
-            let result = try await pointPage(in: window, page: page, expectedPages: total)
+            let result = try await pointPage(in: window, page: page, expectedPages: total, details: true)
             for point in result.points {
                 if let previous = byID[point.location.id] {
                     guard previous.location.timestamp == point.location.timestamp,
