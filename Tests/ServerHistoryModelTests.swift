@@ -308,6 +308,8 @@ final class ServerHistoryModelTests: XCTestCase {
         func hold(_ pointsPerBar: Double, _ ruler: ServerHistoryRuler?) -> ReplayRulerHold {
             ReplayRulerHold(pointsPerBar: pointsPerBar, visibleBars: 60, axis: model.rulerLandmarks.rulerAxis, serverRuler: ruler)
         }
+        XCTAssertEqual(ruler.loadingDay(at: ruler.index(at: first.addingTimeInterval(60)))?.label, "On Dawarich",
+                       "Nothing is being requested, so the rest of the day is not loading")
         XCTAssertTrue(hold(50, ruler).reachesUnloadedDays(at: position))
         XCTAssertFalse(hold(0.001, ruler).reachesUnloadedDays(at: position), "The hour around the needle is here")
         XCTAssertFalse(hold(50, nil).reachesUnloadedDays(at: position), "The phone's own history is always complete")

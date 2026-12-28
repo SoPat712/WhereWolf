@@ -502,7 +502,8 @@ these rules exist because the obvious alternative failed.
   real fixes for camera windows and playback. Window publications coalesce before utility projection and
   publish after interaction/playback, preserving needle time and seconds per bar; year/month labels outrank days.
   Missing windows keep time anchors and break route geometry; missing days show
-  Loading, On Dawarich (when the day's totals say the server has points) or Not downloaded, never phone No data:
+  Loading (while a request for it is out or due), On Dawarich (when the day's totals say the server has points, or some
+  of its hours are here and no more are wanted, as at a week's scale) or Not downloaded, never phone No data:
   a pale block holding those words, or the server's own stops, paler, where it has sent them. A day's server visits stay on the ruler as its stops until its
   downloaded windows cover them, and only then give way to the stays found in its points: the first pages hold a
   few hours, and replacing every visit with them emptied the day's stops until the last page. A day reads Loading from the moment a points-level demand wants it,

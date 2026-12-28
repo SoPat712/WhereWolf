@@ -7,9 +7,10 @@ struct HistoryLoadingDay: Equatable {
     let pointCount: Int?
     var startedAt: Date? = nil
 
-    var isLoading: Bool { state == .loading || state == .partial }
-    // The server only confirms it has points for a day once that day's totals are in.
-    var isOnServer: Bool { !isLoading && (pointCount ?? 0) > 0 }
+    // A week's scale downloads only the hours around the needle, so a day can stay partial with nothing under way.
+    var isLoading: Bool { state == .loading }
+    // The server confirms it has points for a day with that day's totals, or by having sent some of them.
+    var isOnServer: Bool { !isLoading && (state == .partial || (pointCount ?? 0) > 0) }
     var label: String { isLoading ? "Loading…" : isOnServer ? "On Dawarich" : "Not downloaded" }
 }
 
