@@ -40,20 +40,20 @@ Tracker and Trip share one map. Drag the drawer up for its controls and down to 
 
 ## Looking back
 
-The ruler in the Tracker panel is your history. The needle marks the moment shown on the map.
+The timeline in the Tracker panel is your history. The blue needle marks the moment shown on the map, and the line
+under the timeline says where you were.
 
 - **Drag** right to go back in time and left to return. Tap **Live** to come back to now.
-- **Pinch** to change how much time each bar covers, from every point to your whole history. The scale chip under the
-  ruler offers the same choices as a menu.
+- **Day, Week, Month, Year** and **All** show that much time around the needle. Pinch for anything in between.
+- **Tap** a place, a day or a month to fill the timeline with it. Tap anywhere else on the timeline to go there.
 - **Hold** for a moment, then slide, to scrub precisely. Coarse scrubbing snaps to arrivals and departures.
-- **Year › month › week › day** above the ruler zooms to that stretch around the needle. The strip below it shows the
-  surrounding period; drag its blue window, or use the arrows to step.
-- **The time chip** opens **Go To**: a calendar with each day's stops and movements.
+- **The date** opens **Go To**: a calendar with each day's stops and movements.
 - **Play** replays the route from 0.25× to 50×. Long waits are shortened, and the buttons beside Play jump to the next
   or previous arrival or departure.
 
-Capsules mark places you stayed. Red marks a silence of ten minutes or more that no stop explains. The location button
-switches between following the marker and showing the whole route.
+Blocks are places you stayed and the blue line is you moving. A dashed line is ten minutes or more without a location,
+and a red line under the timeline is a trip you recorded. In Week and longer, each bar is a day, a month or a year: the
+taller it is, the farther you went. The location button switches between following the marker and showing the whole route.
 
 History stays on your phone for the time set in Settings → History & Replay: 24 hours to 7 days, 7 days on a new
 install. A longer window keeps future points longer; it can't bring back expired ones.
@@ -93,7 +93,7 @@ Apple Health is separate. Turned on, it saves the trip modes you choose as worko
 In Settings → Destination, scan the QR code from your Dawarich account page, check the server on the review card and
 tap Use This Server. With Dawarich connected:
 
-- the ruler reaches back to your first day on the server, downloading days as you look at them;
+- the timeline reaches back to your first day on the server, downloading days as you look at them;
 - places and confirmed visits from Dawarich name your stops;
 - an **Insights** tab shows your years: distance, active days, countries, cities, places, photos and digests,
   in the distance unit you chose in Dawarich. Tap a place to see it on the map.

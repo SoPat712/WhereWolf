@@ -105,10 +105,10 @@ upstream 1.4's Health export. It uses read-only Health access, a separate local
 route collection, optional foreground import and explicit destination queueing.
 Real Health access requires a capable signed build.
 
-Holding the history ruler for 0.35 seconds enables coarse dragging. Its gain
+Holding the timeline for 0.35 seconds enables coarse dragging. Its gain
 scales with loaded history at three times the full-span sensitivity, with a
 minimum of 24× and a 16384× cap. A Liquid Glass time bubble with primary text
-appears above the ruler only while held, with blur material before iOS 26.
+appears above the timeline only while held, with blur material before iOS 26.
 It retains every stored point. Releasing
 stops coarse motion without inertia. Normal dragging and accessibility stepping
 retain their existing behavior.

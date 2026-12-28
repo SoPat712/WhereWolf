@@ -109,8 +109,6 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(fine.weight, 0)
         XCTAssertEqual(fine.coordinate(at: Double(ruler.sourcePositions[2]))
             - fine.coordinate(at: Double(ruler.sourcePositions[1])), 1)
-        let detents = HistoryRulerCoarseDrag.Detents(tickCount: ruler.count, rulerWidth: 350)
-        XCTAssertTrue(detents.menuEntries(interval: axis.interval!, current: 1).contains { $0.title == "5 minutes" })
         let time = first.addingTimeInterval(43_200)
         let index = ruler.index(at: time)
         let pure = axis.mapping(pointsPerBar: 86_400 / axis.interval!, pointCount: ruler.count)
@@ -144,7 +142,7 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(landmarks.loadingDays.first).day, first)
     }
 
-    func testYearAndMonthLabelsFramesAndWholeHistoryMenu() {
+    func testYearAndMonthLabelsAndFrames() {
         let ruler = ServerHistoryRuler(points: phone, phoneStart: phone[0].timestamp, snapshot: snapshot(), now: now)
         let landmarks = HistoryLandmarks(points: phone, timeline: ReplayTimeline(points: phone), places: [],
                                          calendar: calendar, ruler: ruler)
@@ -154,10 +152,6 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertGreaterThan(landmarks.months.count, 80)
         let detents = HistoryRulerCoarseDrag.Detents(tickCount: ruler.count, rulerWidth: 350)
         let interval = landmarks.rulerAxis.interval!
-        let entries = detents.menuEntries(interval: interval, current: detents.steps[0])
-        XCTAssertEqual(entries.last?.title, "Whole history")
-        XCTAssertTrue(entries.contains { $0.title == "1 month" })
-        XCTAssertEqual(Set(entries.map(\.step)).count, entries.count)
         let dayStep = max(2, 86_400 / interval)
         XCTAssertEqual(landmarks.rulerAxis.mapping(pointsPerBar: dayStep, pointCount: ruler.count).weight, 1,
                        accuracy: 1e-10)
@@ -203,7 +197,7 @@ final class ServerHistoryModelTests: XCTestCase {
 
     func testCalendarLabelPrioritiesWinCollisions() {
         let frame = CGRect(x: 0, y: 0, width: 60, height: 16)
-        let priorities: [HistoryRulerLabelLayout.Priority] = [.time, .gap, .stop, .day, .month, .year]
+        let priorities: [HistoryRulerLabelLayout.Priority] = [.time, .gap, .started, .day, .month, .year]
         let candidates = priorities.enumerated().map { HistoryRulerLabelLayout.Candidate(id: $0.offset,
             priority: $0.element, frame: frame) }
         XCTAssertEqual(HistoryRulerLabelLayout.resolve(candidates).map(\.id), [5])

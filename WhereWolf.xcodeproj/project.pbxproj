@@ -196,6 +196,8 @@
 		D1F0000000000000000000B2 /* ReplayTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F0000000000000000000B1 /* ReplayTimeline.swift */; };
 		D1F0000000000000000000C2 /* WifiOnlySending.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F0000000000000000000C1 /* WifiOnlySending.swift */; };
 		D1F600000000000000000002 /* HistoryLandmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000001 /* HistoryLandmarks.swift */; };
+		D1F700000000000000000004 /* HistoryTimelineTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F700000000000000000003 /* HistoryTimelineTrack.swift */; };
+		D1F700000000000000000002 /* HistoryTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F700000000000000000001 /* HistoryTimeline.swift */; };
 		D1F600000000000000000004 /* HistoryGoToView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000003 /* HistoryGoToView.swift */; };
 		D1F600000000000000000006 /* HistoryLandmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000005 /* HistoryLandmarkTests.swift */; };
 		D1F6B0000000000000000002 /* HistoryDaySummaries.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F6B0000000000000000001 /* HistoryDaySummaries.swift */; };
@@ -475,6 +477,8 @@
 		D1F0000000000000000000B1 /* ReplayTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayTimeline.swift; sourceTree = "<group>"; };
 		D1F0000000000000000000C1 /* WifiOnlySending.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WifiOnlySending.swift; sourceTree = "<group>"; };
 		D1F600000000000000000001 /* HistoryLandmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryLandmarks.swift; sourceTree = "<group>"; };
+		D1F700000000000000000003 /* HistoryTimelineTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryTimelineTrack.swift; sourceTree = "<group>"; };
+		D1F700000000000000000001 /* HistoryTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryTimeline.swift; sourceTree = "<group>"; };
 		D1F600000000000000000003 /* HistoryGoToView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryGoToView.swift; sourceTree = "<group>"; };
 		D1F600000000000000000005 /* HistoryLandmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryLandmarkTests.swift; sourceTree = "<group>"; };
 		D1F6B0000000000000000001 /* HistoryDaySummaries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryDaySummaries.swift; sourceTree = "<group>"; };
@@ -681,6 +685,8 @@
 				D1F6B0000000000000000001 /* HistoryDaySummaries.swift */,
 				D1F600000000000000000003 /* HistoryGoToView.swift */,
 				D1F600000000000000000001 /* HistoryLandmarks.swift */,
+				D1F700000000000000000003 /* HistoryTimelineTrack.swift */,
+				D1F700000000000000000001 /* HistoryTimeline.swift */,
 				A7AD66F6C430A060F2D32B29 /* HistoryNavigationRequest.swift */,
 				A07700000000000000000001 /* HistoryPlaybackView.swift */,
 				AAB100000000000000000001 /* HistoryPreview.swift */,
@@ -1297,6 +1303,8 @@
 				D1F600000000000000000004 /* HistoryGoToView.swift in Sources */,
 				D1F6B0000000000000000002 /* HistoryDaySummaries.swift in Sources */,
 				D1F600000000000000000002 /* HistoryLandmarks.swift in Sources */,
+				D1F700000000000000000004 /* HistoryTimelineTrack.swift in Sources */,
+				D1F700000000000000000002 /* HistoryTimeline.swift in Sources */,
 				D1F0000000000000000000A2 /* MapMotion.swift in Sources */,
 				D1F0000000000000000000B2 /* ReplayTimeline.swift in Sources */,
 				F11E000000000000000000A2 /* ReplayFlightCamera.swift in Sources */,

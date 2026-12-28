@@ -124,10 +124,8 @@ final class HistoryPlaybackModel {
     private(set) var rulerFrameRange: ClosedRange<Double>?
     private(set) var rulerFrameRevision = 0
     private(set) var rulerNavigationRevision = 0
-    // The shelf folds and unfolds only after gestures, settles and flights end; the drawer springs to the new height.
-    private(set) var rulerShelfShown = false
-    // The crumbs and shelf stay folded away at Live, leaving the plain ruler, until the ruler leaves it.
-    private(set) var rulerChromeShown = false
+    // The date, frame and place under the needle, worded by the track as it moves.
+    private(set) var timelineStatus = HistoryTimelineStatus()
     private(set) var mapHistoryInterval: DateInterval?
     // Dawarich flights with departure and arrival times, drawn as dashed arcs over the replay route.
     private(set) var flights: [DawarichFlight] = []
@@ -208,14 +206,19 @@ final class HistoryPlaybackModel {
         mapHistoryInterval = interval
     }
 
-    func setRulerShelf(_ shown: Bool) {
-        guard shown != rulerShelfShown else { return }
-        rulerShelfShown = shown
+    func setTimelineStatus(_ status: HistoryTimelineStatus) {
+        guard timelineStatus != status else { return }
+        timelineStatus = status
     }
 
-    func setRulerChrome(_ shown: Bool) {
-        guard shown != rulerChromeShown else { return }
-        rulerChromeShown = shown
+    // A frame button shows its frame around the needle, stopping a coasting track where it is.
+    func showTimelineFrame(_ frame: HistoryRulerFrame) {
+        guard rulerPointCount > 0 else { return }
+        stopRuler()
+        let first = rulerTimestamp(at: 0), last = rulerTimestamp(at: rulerPointCount - 1)
+        let needle = isBrowsing ? min(last, max(first, rulerTime ?? last)) : last
+        guard let stretch = rulerLandmarks.stretch(frame: frame, at: needle) else { return }
+        zoomRuler(to: stretch)
     }
 
     func setRulerWidth(_ width: CGFloat) {
@@ -267,10 +270,10 @@ final class HistoryPlaybackModel {
         }
     }
 
-    // A crumb sets the scale of its frame around the needle and leaves the needle where it is, at Live too:
+    // A frame button sets the scale of its frame around the needle and leaves the needle where it is, at Live too:
     // the frame's length takes 92% of the ruler, or the share of it that history reaches. Centering the
-    // frame as a fit does moved the needle to its middle, so the month's crumb turned Week 4 into Week 2,
-    // and fitting the part of a week recorded so far showed a single day under the week's crumb. All takes
+    // frame as a fit does moved the needle to its middle, so a month moved the needle to another week,
+    // and fitting the part of a week recorded so far showed a single day as the week. All takes
     // twice the needle's longer side of history, so the far end reaches the ruler's edge.
     func zoomRuler(to stretch: HistoryRulerStretch) {
         stopRollUp()
@@ -312,10 +315,6 @@ final class HistoryPlaybackModel {
     var rulerScaleLabel: HistoryRulerCoarseDrag.ScaleLabel {
         HistoryRulerCoarseDrag.scaleLabel(pointsPerTick: rulerStep, pointCount: rulerPointCount,
             timestampAt: { self.rulerTimestamp(at: $0) }, emptyInterval: retentionInterval / 48)
-    }
-
-    var rulerScaleMenu: [HistoryRulerCoarseDrag.MenuEntry] {
-        rulerDetents.menuEntries(interval: rulerInterval ?? retentionInterval / 48, current: rulerStep)
     }
 
     private var rulerInterval: TimeInterval? {
@@ -791,7 +790,7 @@ final class HistoryPlaybackModel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
     }
 
-    // Only a chosen frame (a crumb, a cell, Go To) fits the map to a whole stretch. Letting go of a drag keeps the
+    // Only a chosen frame (a frame button, a bar, Go To) fits the map to a whole stretch. Letting go of a drag keeps the
     // zoom the drag had: fitting the visible ruler there threw the map out to the week or month on every release.
     private func refreshReplayFrame() {
         replayFrameGeneration &+= 1
@@ -2275,23 +2274,6 @@ struct HistoryPlaybackView: View {
     }
 }
 
-// The ruler panel's glass. While the shelf folds the drawer holds the panel's contents still and its top
-// edge follows the drawer's top, so the edge starts where it was and eases back as the drawer arrives.
-private struct HistoryRulerPanelShape: Shape {
-    var top: CGFloat
-    var animatableData: CGFloat {
-        get { top }
-        set { top = newValue }
-    }
-
-    func path(in rect: CGRect) -> Path {
-        var rect = rect
-        rect.origin.y += top
-        rect.size.height = max(44, rect.height - top)
-        return Path(roundedRect: rect, cornerRadius: DrawerMetrics.cardRadius, style: .continuous)
-    }
-}
-
 struct HistoryRuler: View {
     var history: HistoryPlaybackModel
     var onLive: () -> Void
@@ -2305,14 +2287,9 @@ struct HistoryRuler: View {
     @State private var interactionPointCount = 0
     @State private var showingGoTo = false
     @State private var openedInitialGoTo = false
-    @State private var panelTop: CGFloat = 0
-    // Follows `isBrowsing` a transaction later: the rows above the ruler change its height in the same update,
-    // and an animation there would slide this row across the layout the drawer is holding still.
-    @State private var historyChips = false
+    @State private var bridge = GLManagerBridge.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-
-    static let rowHeight: CGFloat = 28
 
     private var tickCount: Int { history.rulerPointCount == 0 ? 48 : history.rulerPointCount }
 
@@ -2333,92 +2310,13 @@ struct HistoryRuler: View {
             : "Live"
     }
 
-    // The chip's time leaves out the year while it is this one, so it never truncates beside the scale.
-    private var chipTime: String {
-        let time = history.rulerTime ?? Date()
-        let format = Date.FormatStyle.dateTime.month(.abbreviated).day().hour().minute()
-        return time.formatted(Calendar.current.isDate(time, equalTo: Date(), toGranularity: .year) ? format : format.year())
-    }
-
-    private func scaleMenu(compact: Bool) -> some View {
-        let label = history.rulerScaleLabel.buttonText
-        let text = compact ? label.replacingOccurrences(of: " per bar", with: "") : label
-        return Menu {
-            Section("One bar covers") {
-                ForEach(history.rulerScaleMenu) { entry in
-                    Button {
-                        history.setRulerStep(entry.step, snapping: false)
-                    } label: {
-                        if entry.selected { Label(entry.title, systemImage: "checkmark") }
-                        else { Text(entry.title) }
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(text).monospacedDigit()
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .drawerChip()
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(history.rulerScaleLabel.buttonAccessibility)
-    }
-
-    private var rulerHeight: CGFloat {
-        HistoryRulerContainer.height(shelf: history.rulerShelfShown, chrome: history.rulerChromeShown)
-    }
-
-    private func bottomRow(compactScale: Bool) -> some View {
-        HStack(spacing: 8) {
-            if history.isBrowsing && position > 0 {
-                Button {
-                    history.pause()
-                    showingGoTo = true
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(chipTime).monospacedDigit()
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                .buttonStyle(DrawerChipButtonStyle())
-                .accessibilityLabel("Go To")
-                .accessibilityValue(value)
-                .disabled(history.rulerPointCount == 0)
-            } else {
-                HStack(spacing: 5) {
-                    Circle().fill(.blue).frame(width: 6, height: 6)
-                    Text(value)
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.blue)
-                // In line with the text of the crumb above.
-                .padding(.leading, 10)
-                .accessibilityHidden(true)
-            }
-            Spacer(minLength: 0)
-            // Live shows the plain ruler; the scale and the way back arrive with history.
-            if historyChips {
-                scaleMenu(compact: compactScale).transition(.opacity)
-                Button(action: onLiveButton ?? onLive) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "location.fill").font(.system(size: 10, weight: .semibold))
-                        Text("Live")
-                    }
-                }
-                .buttonStyle(DrawerChipButtonStyle(tint: .blue))
-                .accessibilityLabel("Return to Live")
-                .transition(.opacity)
-            }
-        }
-    }
-
     var body: some View {
         VStack(spacing: 0) {
+            HistoryTimelineHeader(history: history) {
+                history.stopRuler()
+                history.pause()
+                showingGoTo = true
+            }
             HistoryRulerSurface(position: position, tickCount: tickCount,
                                 step: history.rulerStep, detents: history.rulerDetents,
                                 revision: history.rulerInteractionRevision, stopRevision: history.rulerStopRevision,
@@ -2455,47 +2353,23 @@ struct HistoryRuler: View {
                     history.scrub(pointAt: history.points.count - target)
                 }
             }, highlight: history.rulerHighlightedRange, poseChannel: history.poseChannel,
-               showsCrumbs: true, shelfShown: history.rulerShelfShown, onShelf: { history.setRulerShelf($0) },
-               chromeShown: history.rulerChromeShown, onChrome: { history.setRulerChrome($0) },
-               onShelfInterval: { history.setMapHistoryInterval($0) },
+               showsTimeline: true, recording: bridge.trackingEnabled,
+               onViewInterval: { history.setMapHistoryInterval($0) }, onStatus: { history.setTimelineStatus($0) },
                onNavigate: { position in
                    history.navigateRuler(to: position, liveEdge: liveEdge)
                    return history.rulerInteractionRevision
                },
-               trips: trips, metric: metric ?? (Locale.current.measurementSystem == .metric),
-               onFit: { history.fitRuler($0) }, onCrumb: { history.zoomRuler(to: $0) }, rulerTimeline: history.serverRuler,
+               trips: trips, metric: metric ?? (bridge.speedUnit == "KM/H"),
+               onFit: { history.fitRuler($0) }, rulerTimeline: history.serverRuler,
                rulerSourcePositions: history.serverRuler?.sourcePositions, loadedServerDays: history.serverRouteDays)
-            .frame(height: rulerHeight)
+            .frame(height: HistoryTimelineTrack.height)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { history.setRulerWidth($0) }
-            // The scale's "per bar" gives way before any chip is squeezed.
-            ViewThatFits(in: .horizontal) {
-                bottomRow(compactScale: false)
-                bottomRow(compactScale: true)
-            }
-            .frame(height: Self.rowHeight)
-            // Compact chrome: the chips keep their height, so their type stops growing with them.
-            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+            HistoryTimelineFooter(history: history, onLive: onLiveButton ?? onLive)
         }
-        .padding(.horizontal, 8)
         .padding(.vertical, 6)
         // A card like the drawer's others, not glass on glass: the drawer is the one glass layer.
-        .background(Color.drawerCard, in: HistoryRulerPanelShape(top: panelTop))
-        .onChange(of: rulerHeight) { old, new in
-            guard !reduceMotion, history.consumerActive, scenePhase == .active else { return }
-            var jump = Transaction()
-            jump.disablesAnimations = true
-            withTransaction(jump) { panelTop = new - old }
-            // The drawer's content spring starts on the next turn of the run loop too. This curve stays within
-            // about a point of it all the way, so the card keeps its gap under the drawer's top; a curve with an
-            // end keeps it from redrawing through a spring's tail.
-            DispatchQueue.main.async {
-                withAnimation(.timingCurve(0.2, 0.1, 0.2, 1, duration: 0.24)) { panelTop = 0 }
-            }
-        }
-        .padding(.horizontal, 16)
-        .onChange(of: history.isBrowsing, initial: true) { _, browsing in
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { historyChips = browsing }
-        }
+        .background(Color.drawerCard, in: RoundedRectangle(cornerRadius: DrawerMetrics.cardRadius, style: .continuous))
+        .padding(.horizontal, DrawerMetrics.cardInset)
         .onAppear {
             liveEdge = Date()
             if opensGoTo, !openedInitialGoTo {
@@ -2569,28 +2443,6 @@ enum HistoryRulerCoarseDrag {
             HistoryRulerCoarseDrag.scale(step: steps[min(steps.count - 1, max(0, index))], coarsest: steps[0])
         }
 
-        func menuEntries(interval: TimeInterval, current: Double) -> [MenuEntry] {
-            let durations: [(String, Double)] = [
-                ("1 minute", 60 / interval), ("5 minutes", 300 / interval), ("15 minutes", 900 / interval),
-                ("1 hour", 3_600 / interval), ("6 hours", 21_600 / interval), ("1 day", 86_400 / interval),
-                ("1 week", 604_800 / interval), ("1 month", 2_629_800 / interval)
-            ]
-            // A choice lands where its title says: one bar covers that duration by the chip's estimate, a scale
-            // between the ladder's detents as a frame fit's is. A duration past whole history is left out, since
-            // it would only read as whole history; one finer than a point joins Every point. Entries that would
-            // share a detent show once.
-            let targets: [(String, Double)] = [("Every point", 1)] + durations.filter { $0.1 <= steps[0] }
-                + [("Whole history", steps[0])]
-            var seen = Set<Double>()
-            var entries: [MenuEntry] = targets.compactMap { title, target in
-                guard seen.insert(nearestStep(to: target)).inserted else { return nil }
-                return MenuEntry(title: title, step: min(steps[0], max(1, target)), selected: false)
-            }
-            if let selected = entries.indices.min(by: {
-                abs(log(entries[$0].step / max(1, current))) < abs(log(entries[$1].step / max(1, current)))
-            }) { entries[selected].selected = true }
-            return entries
-        }
     }
 
     struct Bracket {
@@ -2663,13 +2515,6 @@ enum HistoryRulerCoarseDrag {
         return exp(boundary + (value - boundary) * 0.35)
     }
 
-    struct MenuEntry: Identifiable, Equatable {
-        var title: String
-        var step: Double
-        var selected: Bool
-        var id: Double { step }
-    }
-
     struct Hold {
         private var lastX: CGFloat
 
@@ -2706,11 +2551,6 @@ enum HistoryRulerCoarseDrag {
         var text: String
         var accessibility: String
         var everyPoint = false
-
-        var buttonText: String {
-            everyPoint ? "Every point" : text.replacingOccurrences(of: "1 bar ", with: "")
-                .replacingOccurrences(of: "= ", with: "") + " per bar"
-        }
 
         var buttonAccessibility: String {
             everyPoint ? "Ruler scale, every point"
@@ -2760,17 +2600,6 @@ enum HistoryRulerCoarseDrag {
         return start.addingTimeInterval(timestampAt(lower + 1).timeIntervalSince(start) * (index - Double(lower)))
     }
 
-    // A long stop can have so few fixes that the needle hides it. Its band widens with its length, from
-    // 6 points at 5 minutes to 22 from an hour, but only halfway toward a neighbor, so stops never overlap.
-    static func stopBand(left: CGFloat, right: CGFloat, duration: TimeInterval, previousRight: CGFloat?,
-                         nextLeft: CGFloat?) -> ClosedRange<CGFloat> {
-        let length = min(1, max(0, log(max(1, duration) / 300) / log(12)))
-        let grow = max(0, (6 + 16 * CGFloat(length) - (right - left)) / 2)
-        let lower = max(left - grow, previousRight.map { ($0 + left) / 2 } ?? -.infinity)
-        let upper = min(right + grow, nextLeft.map { (right + $0) / 2 } ?? .infinity)
-        return lower...max(lower, upper)
-    }
-
     // The axis is normalized to the point count, so this estimate also names blended slices. It stays
     // independent of the needle; only at pure time does every bar cover exactly the estimate.
     static func estimatedInterval(pointCount: Int, timestampAt: (Int) -> Date,
@@ -2791,7 +2620,7 @@ enum HistoryRulerCoarseDrag {
             let points = String(format: "%.0f", pointsPerTick)
             return ScaleLabel(text: "1 bar = \(points) points", accessibility: "1 bar equals \(points) points")
         }
-        // A menu choice sets the scale from this estimate; rounding keeps its exact hour from reading 60 min.
+        // Rounding keeps an exact hour from reading 60 min.
         let duration = (interval * pointsPerTick * 1_000).rounded() / 1_000
         guard duration >= 1 else {
             return ScaleLabel(text: "1 bar ≈ <1 s", accessibility: "1 bar about less than 1 second", everyPoint: pointsPerTick == 1)
@@ -2833,18 +2662,14 @@ struct HistoryRulerSurface: UIViewRepresentable {
     var onAdjust: (Int) -> Void
     var highlight: ClosedRange<Int>? = nil
     var poseChannel: ReplayPoseChannel? = nil
-    var showsCrumbs = false
-    var shelfShown = false
-    var onShelf: (Bool) -> Void = { _ in }
-    var chromeShown = true
-    var onChrome: (Bool) -> Void = { _ in }
-    var onShelfInterval: (DateInterval?) -> Void = { _ in }
+    var showsTimeline = false
+    var recording = false
+    var onViewInterval: (DateInterval?) -> Void = { _ in }
+    var onStatus: (HistoryTimelineStatus) -> Void = { _ in }
     var onNavigate: ((Double) -> Int)? = nil
     var trips: [ClosedRange<Date>] = []
     var metric = true
     var onFit: (HistoryRulerStretch) -> Void = { _ in }
-    // A crumb zooms around the needle instead of centering its frame; without one it fits like the rest.
-    var onCrumb: ((HistoryRulerStretch) -> Void)?
     var rulerTimeline: ServerHistoryRuler? = nil
     var rulerSourcePositions: [Int]? = nil
     var loadedServerDays: Set<Date> = []
@@ -2872,1594 +2697,7 @@ private final class HistoryRulerScrollView: UIScrollView {
     override func accessibilityDecrement() { onAdjust?(-1) }
 }
 
-private final class HistoryRulerTicks: UIView {
-    static let laneHeight: CGFloat = 22
-    static let rulerHeight: CGFloat = 62
-    private var knownServerDays: Set<Date>?
-    private var fadingDays: Set<Date> = []
-    private var fadeStart: TimeInterval = 0
-    private var fadeLayers: [CAShapeLayer] = []
-    private var fadeWork: DispatchWorkItem?
-    static let arrivalFadeDuration: TimeInterval = 0.22
-
-    func prepareArrivals(_ days: Set<Date>, active: Bool, reduceMotion: Bool) {
-        let added = knownServerDays.map { days.subtracting($0) } ?? []
-        knownServerDays = days
-        guard active, !reduceMotion else { finishArrivalFade(); return }
-        guard !added.isEmpty else { return }
-        fadingDays.formUnion(added)
-        fadeStart = CACurrentMediaTime()
-        fadeWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.finishArrivalFade() }
-        fadeWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.arrivalFadeDuration, execute: work)
-    }
-
-    private func finishArrivalFade() {
-        fadeWork?.cancel(); fadeWork = nil
-        guard !fadingDays.isEmpty || !fadeLayers.isEmpty else { return }
-        fadingDays.removeAll()
-        fadeLayers.forEach { $0.removeFromSuperlayer() }; fadeLayers.removeAll()
-        setNeedsDisplay()
-    }
-    var tickCount = 0
-    var pointCount = 0
-    var position: Double = 0
-    var scale = HistoryRulerCoarseDrag.Scale()
-    var detents = HistoryRulerCoarseDrag.Detents(tickCount: 1, rulerWidth: 350)
-    var snappedStop: Int?
-    var highlight: ClosedRange<Int>?
-    var interval: TimeInterval?
-    var levels = HistoryRulerLevels()
-    var drawTime: TimeInterval = 0
-    var trips: [ClosedRange<Date>] = []
-    var metric = true
-    var now = Date()
-    var mapping: HistoryRulerAxis.Mapping {
-        landmarks?.rulerAxis.mapping(pointsPerBar: scale.pointsPerTick, pointCount: tickCount, interval: interval)
-            ?? .init(pointCount: tickCount)
-    }
-    private(set) var hitTargets: [HistoryRulerHitTarget] = []
-    var onHitTargetsChanged: (() -> Void)?
-    var landmarks: HistoryLandmarks? {
-        didSet {
-            guard oldValue !== landmarks else { return }
-            widths.removeAll(keepingCapacity: true)
-            symbols.removeAll(keepingCapacity: true)
-            labelLevel = nil
-        }
-    }
-    private let font = UIFont.systemFont(ofSize: 10, weight: .medium)
-    private let cellFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
-    private let smallFont = UIFont.systemFont(ofSize: 9, weight: .medium)
-    private let yearFont = UIFont.systemFont(ofSize: 13, weight: .bold)
-    private var widths: [String: CGFloat] = [:]
-    private var symbols: [Int: UIImage] = [:]
-    private var labelLevel: Int?
-
-    @discardableResult
-    private func measure(_ text: String, font: UIFont? = nil) -> CGFloat {
-        let font = font ?? self.font
-        let key = font === self.font ? text : "\(font.pointSize)|\(text)"
-        if let width = widths[key] { return width }
-        if widths.count >= 256 { widths.removeAll(keepingCapacity: true) }
-        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
-        widths[key] = width
-        return width
-    }
-
-    private lazy var cloudSymbol = UIImage(systemName: "icloud",
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))?
-        .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
-    private lazy var flightSymbol = UIImage(systemName: "airplane",
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))?
-        .withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
-
-    private func symbol(for stop: HistoryStop) -> UIImage? {
-        if let cached = symbols[stop.id] { return cached }
-        let image = UIImage(systemName: stop.symbol,
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .semibold))?
-            .withTintColor(WifiPlace.ink(for: stop.color), renderingMode: .alwaysOriginal)
-        if symbols.count >= 128 { symbols.removeAll(keepingCapacity: true) }
-        symbols[stop.id] = image
-        return image
-    }
-
-    private func x(at index: Double) -> CGFloat {
-        let index = min(Double(max(0, pointCount - 1)), max(0, index))
-        return bounds.midX + scale.screenOffset(of: Double(tickCount) - mapping.coordinate(at: index),
-                                                at: mapping.reverseCoordinate(at: position))
-    }
-
-    private func x(at index: Int) -> CGFloat { x(at: Double(index)) }
-
-    private func stretch(_ range: ClosedRange<Int>, title: String) -> HistoryRulerStretch {
-        let timeRange: ClosedRange<Date>? = landmarks.map {
-            $0.rulerTimestamp(at: range.lowerBound)...$0.rulerTimestamp(at: range.upperBound)
-        }
-        return .init(range: Double(range.lowerBound)...Double(range.upperBound), title: title, timeRange: timeRange)
-    }
-
-    private func stretch(_ stop: HistoryStop) -> HistoryRulerStretch {
-        .init(range: Double(stop.id)...Double(stop.end), title: stop.title,
-              timeRange: stop.arrival.addingTimeInterval(-1_200)...stop.departure.addingTimeInterval(1_200))
-    }
-
-    private func stretch(_ cell: HistoryPeriodCell, frame: HistoryRulerFrame) -> HistoryRulerStretch {
-        .init(range: cell.range, title: frame.rawValue, timeRange: cell.start...cell.end, frame: frame)
-    }
-
-    var firstFixVisible: Bool { pointCount > 0 && x(at: 0) >= -10 && x(at: 0) <= bounds.width + 10 }
-    var liveEdgeVisible: Bool { pointCount > 0 && x(at: pointCount - 1) <= bounds.width }
-
-    private var surfaceTop: CGFloat { Self.laneHeight }
-    private var surfaceBottom: CGFloat { bounds.height - 2 }
-
-    struct Window {
-        let range: ClosedRange<Double>
-        let barRange: ClosedRange<Double>
-        let axisPosition: Double
-    }
-
-    private func window() -> Window {
-        let mapping = mapping
-        let selected = mapping.coordinate(at: Double(tickCount) - position)
-        let halfWindow = Double((bounds.width / 2 + 100) / scale.spacing) * scale.pointsPerTick
-        let maximum = Double(max(0, tickCount - 1))
-        let lower = min(maximum, max(0, mapping.index(at: selected - halfWindow)))
-        let range = lower...min(maximum, max(lower, mapping.index(at: selected + halfWindow)))
-        let axisPosition = mapping.reverseCoordinate(at: position)
-        let firstBar = min(Double(tickCount), max(0, axisPosition - halfWindow))
-        let barRange = firstBar...min(Double(tickCount), max(firstBar, axisPosition + halfWindow))
-        return Window(range: range, barRange: barRange, axisPosition: axisPosition)
-    }
-
-    override func draw(_ rect: CGRect) {
-        guard let context = UIGraphicsGetCurrentContext() else { return }
-        var targets: [HistoryRulerHitTarget] = []
-        guard pointCount > 0, let landmarks else {
-            drawEmpty(context: context)
-            if hitTargets != targets { hitTargets = targets; onHitTargetsChanged?() }
-            return
-        }
-        let window = window()
-        var arrivingBars: [(CGPath, UIColor)] = []
-        for layer in levels.layers(now: drawTime) {
-            context.saveGState()
-            context.setAlpha(CGFloat(layer.alpha))
-            switch layer.level {
-            case .points:
-                drawPoints(window, landmarks: landmarks, context: context, labels: layer.labels, targets: &targets, arriving: &arrivingBars)
-            case .stops:
-                drawStops(window, landmarks: landmarks, context: context, labels: layer.labels, targets: &targets)
-            case .days:
-                drawDays(window, landmarks: landmarks, context: context, labels: layer.labels, targets: &targets)
-            case .months:
-                drawPeriods(landmarks.monthCells, frame: .month, window: window, landmarks: landmarks, context: context,
-                            labels: layer.labels, targets: &targets)
-            case .years:
-                drawPeriods(landmarks.yearCells, frame: .year, window: window, landmarks: landmarks, context: context,
-                            labels: layer.labels, targets: &targets)
-            }
-            context.restoreGState()
-        }
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        fadeLayers.forEach { $0.removeFromSuperlayer() }; fadeLayers.removeAll(keepingCapacity: true)
-        for (path, color) in arrivingBars {
-            let line = CAShapeLayer()
-            line.frame = bounds; line.path = path; line.fillColor = nil
-            line.strokeColor = color.resolvedColor(with: traitCollection).cgColor
-            line.lineWidth = scale.lineWidth; line.contentsScale = traitCollection.displayScale
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0; fade.toValue = 1; fade.duration = Self.arrivalFadeDuration
-            fade.beginTime = line.convertTime(fadeStart, from: nil)
-            layer.addSublayer(line); line.add(fade, forKey: "arrival")
-            fadeLayers.append(line)
-        }
-        CATransaction.commit()
-        if hitTargets != targets { hitTargets = targets; onHitTargetsChanged?() }
-        let center = bounds.width / 2
-        context.setShadow(offset: .zero, blur: 3, color: UIColor.systemBlue.withAlphaComponent(0.35).cgColor)
-        UIColor.systemBlue.setFill()
-        UIBezierPath(roundedRect: CGRect(x: center - 2, y: surfaceTop - 5, width: 4, height: surfaceBottom - surfaceTop + 3),
-                     cornerRadius: 2).fill()
-    }
-
-    // MARK: Points
-
-    private func drawPoints(_ window: Window, landmarks: HistoryLandmarks, context: CGContext, labels: Bool,
-                            targets: inout [HistoryRulerHitTarget], arriving: inout [(CGPath, UIColor)]) {
-        let center = bounds.width / 2
-        let mapping = mapping
-        let range = window.range
-        let top = surfaceTop + 2, height = surfaceBottom - surfaceTop - 4
-        if let trip = highlight, trip.lowerBound <= Int(range.upperBound), trip.upperBound >= Int(range.lowerBound) {
-            let left = max(-8, x(at: trip.lowerBound) - 3), right = min(bounds.width + 8, x(at: trip.upperBound) + 3)
-            if right - left >= 1 {
-                UIColor.systemRed.withAlphaComponent(0.3).setFill()
-                UIBezierPath(roundedRect: CGRect(x: left, y: top, width: right - left, height: height),
-                             cornerRadius: min(7, (right - left) / 2)).fill()
-                targets.append(.init(frame: CGRect(x: left, y: top, width: right - left, height: height),
-                    stretch: stretch(trip, title: "trip"), priority: 2))
-            }
-        }
-        let coarseDays = landmarks.isServerRuler && (interval ?? 0) * scale.pointsPerTick >= 86_400
-        let visibleStops: ArraySlice<HistoryStop> = !coarseDays ? landmarks.visibleStops(in: range) : []
-        let stops = landmarks.stops
-        // A slim band under the ticks marks each stop's span; the capsule above names it.
-        for index in visibleStops.indices {
-            let stop = stops[index]
-            let band = HistoryRulerCoarseDrag.stopBand(left: x(at: stop.id) - 3, right: x(at: stop.end) + 3,
-                duration: stop.departure.timeIntervalSince(stop.arrival),
-                previousRight: index > 0 ? x(at: stops[index - 1].end) + 3 : nil,
-                nextLeft: index + 1 < stops.count ? x(at: stops[index + 1].id) - 3 : nil)
-            let left = max(-8, band.lowerBound), right = min(bounds.width + 8, band.upperBound)
-            guard right - left >= 1 else { continue }
-            UIColor(WifiPlace.tint(for: stop.color)).withAlphaComponent(snappedStop == stop.id ? 1 : 0.85).setFill()
-            UIBezierPath(roundedRect: CGRect(x: left, y: surfaceBottom - 4, width: right - left, height: 3), cornerRadius: 1.5).fill()
-        }
-        let visibleGaps = landmarks.visibleGaps(in: range)
-        for gap in visibleGaps where gap.index < pointCount {
-            let left = x(at: gap.index - 1), right = x(at: gap.index)
-            let width = max(4, right - left)
-            (gap.flight == nil ? UIColor.systemRed : .systemBlue).withAlphaComponent(0.22).setFill()
-            let frame = CGRect(x: (left + right - width) / 2, y: top, width: width, height: height)
-            UIBezierPath(roundedRect: frame, cornerRadius: 4).fill()
-            targets.append(.init(frame: frame, stretch: stretch((gap.index - 1)...gap.index, title: gap.title), priority: 3))
-        }
-        let baseline = Self.laneHeight + scale.bottom
-        for bar in detents.bracket(at: scale.pointsPerTick).bars(in: window.barRange) {
-            let x = center + scale.screenOffset(of: bar.position, at: window.axisPosition)
-            let index = mapping.index(at: Double(tickCount) - bar.position)
-            let day = landmarks.loadingDay(at: index)
-            let loading = coarseDays && day?.pointCount != nil ? nil : day
-            let color: UIColor = loading != nil ? .tertiaryLabel : .label
-            let minorAlpha = loading != nil ? 0.12 : 0.25
-            let alpha = max(minorAlpha * bar.alpha, 2 * minorAlpha * bar.majorAlpha)
-            let major = CGFloat(bar.majorAlpha / bar.alpha)
-            let tickHeight = scale.minorHeight + (scale.majorHeight - scale.minorHeight) * major
-            if !fadingDays.isEmpty, abs(x - center) > 3 {
-                let point = min(pointCount - 1, max(0, Int(index)))
-                if fadingDays.contains(Calendar.current.startOfDay(for: landmarks.rulerTimestamp(at: point))) {
-                    let path = CGMutablePath()
-                    path.move(to: CGPoint(x: x, y: baseline - tickHeight))
-                    path.addLine(to: CGPoint(x: x, y: baseline))
-                    arriving.append((path, color.withAlphaComponent(CGFloat(alpha))))
-                    continue
-                }
-            }
-            context.setStrokeColor(color.withAlphaComponent(CGFloat(alpha)).cgColor)
-            context.setLineWidth(scale.lineWidth)
-            context.move(to: CGPoint(x: x, y: baseline - tickHeight))
-            context.addLine(to: CGPoint(x: x, y: baseline))
-            context.strokePath()
-        }
-        guard labels else { return }
-        drawLabels(in: range, stops: visibleStops, gaps: visibleGaps, capsules: true, landmarks: landmarks, context: context, targets: &targets)
-    }
-
-    // MARK: Stops
-
-    private func drawStops(_ window: Window, landmarks: HistoryLandmarks, context: CGContext, labels: Bool,
-                           targets: inout [HistoryRulerHitTarget]) {
-        let range = window.range
-        let top = surfaceTop + 2, height = surfaceBottom - surfaceTop - 4
-        let middle = surfaceTop + (surfaceBottom - surfaceTop) / 2
-        if let trip = highlight, trip.lowerBound <= Int(range.upperBound), trip.upperBound >= Int(range.lowerBound) {
-            let left = max(-8, x(at: trip.lowerBound) - 3), right = min(bounds.width + 8, x(at: trip.upperBound) + 3)
-            if right - left >= 1 {
-                UIColor.systemRed.withAlphaComponent(0.2).setFill()
-                UIBezierPath(roundedRect: CGRect(x: left, y: top, width: right - left, height: height), cornerRadius: 7).fill()
-                targets.append(.init(frame: CGRect(x: left, y: top, width: right - left, height: height),
-                    stretch: stretch(trip, title: "trip"), priority: 2))
-            }
-        }
-        // The travel line runs from the first fix to the newest, not across the empty ruler beyond them.
-        let lineLeft = max(0, x(at: 0)), lineRight = min(bounds.width, x(at: max(0, pointCount - 1)))
-        if lineRight > lineLeft {
-            UIColor.systemBlue.withAlphaComponent(0.45).setFill()
-            UIBezierPath(rect: CGRect(x: lineLeft, y: middle - 1, width: lineRight - lineLeft, height: 2)).fill()
-        }
-        for day in landmarks.visibleLoadingDays(in: range) {
-            let left = max(-8, x(at: day.range.lowerBound)), right = min(bounds.width + 8, x(at: day.range.upperBound))
-            guard right - left >= 1 else { continue }
-            UIColor.tertiarySystemFill.setFill()
-            UIBezierPath(roundedRect: CGRect(x: left, y: middle - 10, width: right - left, height: 20), cornerRadius: 4).fill()
-        }
-        let visibleGaps = landmarks.visibleGaps(in: range)
-        for gap in visibleGaps where gap.index < pointCount {
-            let left = x(at: gap.index - 1), right = x(at: gap.index)
-            let width = max(3, right - left)
-            (gap.flight == nil ? UIColor.systemRed : .systemBlue).withAlphaComponent(0.25).setFill()
-            let frame = CGRect(x: (left + right - width) / 2, y: middle - 12, width: width, height: 24)
-            UIBezierPath(roundedRect: frame, cornerRadius: 2).fill()
-            targets.append(.init(frame: frame, stretch: stretch((gap.index - 1)...gap.index, title: gap.title), priority: 3))
-        }
-        let coarseDays = landmarks.isServerRuler && (interval ?? 0) * scale.pointsPerTick >= 86_400
-        var previousRight = -CGFloat.infinity
-        let capsuleHeight: CGFloat = 28
-        for stop in (coarseDays ? [] : landmarks.visibleStops(in: range)) where stop.departure.timeIntervalSince(stop.arrival) >= 300 {
-            var left = x(at: stop.id), right = x(at: stop.end)
-            if right - left < 24 { let middleX = (left + right) / 2; left = middleX - 12; right = middleX + 12 }
-            if left < previousRight + 2 { left = previousRight + 2 }
-            guard right - left >= 12, right >= -8, left <= bounds.width + 8 else { continue }
-            previousRight = right
-            let frame = CGRect(x: left, y: middle - capsuleHeight / 2, width: right - left, height: capsuleHeight)
-            let color = UIColor(WifiPlace.tint(for: stop.color))
-            let known = stop.name != nil || landmarks.loadingDay(at: Double(stop.id)) == nil
-            let path = UIBezierPath(roundedRect: frame, cornerRadius: 10)
-            // The travel line stops at a stay instead of striking through its name.
-            context.saveGState()
-            path.addClip()
-            context.clear(frame.intersection(bounds.insetBy(dx: -12, dy: 0)))
-            context.restoreGState()
-            color.withAlphaComponent(snappedStop == stop.id ? 0.6 : known ? 0.22 : 0.1).setFill()
-            path.fill()
-            color.withAlphaComponent(0.5).setStroke()
-            path.lineWidth = 1
-            path.stroke()
-            let width = measure(stop.title, font: cellFont)
-            // The name stays on screen while the capsule's visible part has room for it: a stay that began before
-            // the ruler's left edge, such as a night at home, otherwise showed as an unnamed slab. Measured on the
-            // whole capsule, a short visible end pushed the symbol past the edge.
-            let visible = frame.intersection(CGRect(x: 0, y: frame.minY, width: bounds.width, height: frame.height))
-            if visible.width >= width + 30 {
-                let x = min(max(frame.minX + 8, 8), frame.maxX - width - 22)
-                symbol(for: stop)?.draw(in: CGRect(x: x, y: frame.midY - 5.5, width: 11, height: 11))
-                (stop.title as NSString).draw(at: CGPoint(x: x + 15, y: frame.midY - cellFont.lineHeight / 2),
-                                              withAttributes: [.font: cellFont, .foregroundColor: WifiPlace.ink(for: stop.color)])
-            } else if visible.width >= frame.width - 0.5 {
-                symbol(for: stop)?.draw(in: CGRect(x: frame.midX - 5.5, y: frame.midY - 5.5, width: 11, height: 11))
-            } else if visible.width >= 15 {
-                let x = min(max(frame.midX - 5.5, visible.minX + 2), visible.maxX - 13)
-                symbol(for: stop)?.draw(in: CGRect(x: x, y: frame.midY - 5.5, width: 11, height: 11))
-            }
-            targets.append(.init(frame: frame, stretch: stretch(stop), priority: 1))
-        }
-        guard labels else { return }
-        drawLabels(in: range, stops: [], gaps: visibleGaps, capsules: false, landmarks: landmarks, context: context, targets: &targets)
-    }
-
-    // MARK: Days
-
-    private func drawDays(_ window: Window, landmarks: HistoryLandmarks, context: CGContext, labels: Bool,
-                          targets: inout [HistoryRulerHitTarget]) {
-        let cells = landmarks.visibleDayCells(in: window.range)
-        // Cells reach up into the label lane; the lane keeps its top 16 points for month and week labels.
-        let top = Self.laneHeight - 4, bottom = surfaceBottom - 2, height = bottom - top
-        let farthest = cells.map(\.distance).max() ?? 0
-        var monthLabels: [(x: CGFloat, text: String, stretch: HistoryRulerStretch?)] = []
-        var weekLabels: [(x: CGFloat, text: String)] = []
-        let calendar = Calendar.current
-        for cell in cells {
-            let left = x(at: cell.range.lowerBound) + 1, right = x(at: cell.range.upperBound) - 1
-            let width = right - left
-            guard right >= -5, left <= bounds.width + 5, width >= 2 else { continue }
-            let frame = CGRect(x: left, y: top, width: width, height: height)
-            let inTrip = trips.contains { $0.lowerBound < cell.day.addingTimeInterval(86_400) && $0.upperBound > cell.day }
-            (inTrip ? UIColor.systemRed.withAlphaComponent(0.12) : UIColor.label.withAlphaComponent(0.05)).setFill()
-            UIBezierPath(roundedRect: frame, cornerRadius: min(6, width / 2)).fill()
-            if cell.state != .loaded {
-                let border = UIBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), cornerRadius: min(6, width / 2))
-                border.setLineDash([3, 3], count: 2, phase: 0)
-                border.lineWidth = 1
-                UIColor.quaternaryLabel.setStroke()
-                border.stroke()
-            }
-            let share = HistoryRulerCells.share(distance: cell.distance, farthest: farthest, floor: 20_000)
-            let barHeight = max(1.5, (height - 26) * CGFloat(share))
-            (cell.hasGap ? UIColor.systemRed.withAlphaComponent(0.7) : UIColor.systemBlue.withAlphaComponent(0.8)).setFill()
-            UIBezierPath(roundedRect: CGRect(x: left + width * 0.3, y: bottom - 10 - barHeight, width: width * 0.4, height: barHeight),
-                         cornerRadius: 2).fill()
-            if let night = cell.night {
-                UIColor(WifiPlace.tint(for: night.color)).withAlphaComponent(0.9).setFill()
-                UIBezierPath(roundedRect: CGRect(x: left + 3, y: bottom - 7, width: max(0, width - 6), height: 4), cornerRadius: 2).fill()
-            }
-            let weekday = calendar.component(.weekday, from: cell.day)
-            let letter = String(calendar.shortWeekdaySymbols[weekday - 1].prefix(1))
-            let number = String(calendar.component(.day, from: cell.day))
-            let muted = weekday == 1 || weekday == 7
-            // A cell cut by an edge keeps its name inside the visible part, or shows none: centered on the whole
-            // cell, the edge cut it to a lone digit.
-            let shownLeft = max(left, 0), shownRight = min(right, bounds.width)
-            func centered(_ content: CGFloat) -> CGFloat? {
-                if shownLeft == left && shownRight == right { return frame.midX - content / 2 }
-                guard shownRight - shownLeft >= content + 4 else { return nil }
-                return min(max(frame.midX - content / 2, shownLeft + 2), shownRight - content - 2)
-            }
-            if width >= 22 {
-                let letterWidth = measure(letter, font: cellFont), numberWidth = measure(number, font: smallFont)
-                if let start = centered(letterWidth + 3 + numberWidth) {
-                    (letter as NSString).draw(at: CGPoint(x: start, y: top + 2),
-                        withAttributes: [.font: cellFont, .foregroundColor: muted ? UIColor.secondaryLabel : UIColor.label])
-                    (number as NSString).draw(at: CGPoint(x: start + letterWidth + 3, y: top + 3.5),
-                        withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
-                }
-            } else if width >= 10 {
-                let letterWidth = measure(letter, font: smallFont)
-                if let start = centered(letterWidth) {
-                    (letter as NSString).draw(at: CGPoint(x: start, y: top + 3),
-                        withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
-                }
-            }
-            if width >= 26 {
-                var dot = left + 5
-                for color in cell.visited.prefix(4) {
-                    UIColor(WifiPlace.tint(for: color)).setFill()
-                    UIBezierPath(ovalIn: CGRect(x: dot - 2.2, y: bottom - 13 - 2.2, width: 4.4, height: 4.4)).fill()
-                    dot += 6
-                }
-            }
-            targets.append(.init(frame: frame, stretch: landmarks.stretch(frame: .day, at: cell.day.addingTimeInterval(43_200))
-                ?? .init(range: cell.range, title: "Day", timeRange: cell.day...cell.day.addingTimeInterval(86_400), frame: .day), priority: 1))
-            let monthStart = calendar.component(.day, from: cell.day) == 1
-            if monthStart || cell.day == cells.first?.day && calendar.component(.day, from: cell.day) <= 3 {
-                let text = calendar.component(.month, from: cell.day) == 1 || cells.first?.day == cell.day
-                    ? monthText(cell.day, year: true) : monthText(cell.day, year: false)
-                monthLabels.append((x(at: cell.range.lowerBound), text, landmarks.stretch(frame: .month, at: cell.day)))
-            }
-            if weekday == calendar.firstWeekday { weekLabels.append((x(at: cell.range.lowerBound), monthDayText(cell.day))) }
-        }
-        guard labels else { return }
-        var labelsOut: [(text: String, color: UIColor, stretch: HistoryRulerStretch?)] = []
-        var candidates: [HistoryRulerLabelLayout.Candidate] = []
-        // As in the other levels, a label whose start has just passed the left edge holds there, and one that
-        // would run past the right edge is left out; drawn where it fell, the edge cut "Dec 13" to ")ec 13".
-        func placed(_ x: CGFloat, _ text: String) -> CGRect? {
-            let width = measure(text), start = x + 3
-            guard start + width > 0, max(0, start) + width <= bounds.width + 0.5 else { return nil }
-            return CGRect(x: max(0, start), y: 0, width: width, height: 16)
-        }
-        for label in monthLabels {
-            guard let frame = placed(label.x, label.text) else { continue }
-            if label.x >= 0 {
-                context.setStrokeColor(UIColor.label.withAlphaComponent(0.5).cgColor)
-                context.setLineWidth(1)
-                context.move(to: CGPoint(x: label.x, y: 0)); context.addLine(to: CGPoint(x: label.x, y: Self.laneHeight)); context.strokePath()
-            }
-            candidates.append(.init(id: labelsOut.count, priority: .month, frame: frame))
-            labelsOut.append((label.text, .label, label.stretch))
-        }
-        for label in weekLabels {
-            guard let frame = placed(label.x, label.text) else { continue }
-            candidates.append(.init(id: labelsOut.count, priority: .day, frame: frame))
-            labelsOut.append((label.text, .secondaryLabel, nil))
-        }
-        for placement in HistoryRulerLabelLayout.resolve(candidates) {
-            let label = labelsOut[placement.id]
-            if let stretch = label.stretch { targets.append(.init(frame: placement.frame, stretch: stretch, priority: 0)) }
-            (label.text as NSString).draw(in: placement.frame.offsetBy(dx: 0, dy: 3), withAttributes: [.font: font, .foregroundColor: label.color])
-        }
-    }
-
-    // MARK: Months and years
-
-    private func drawPeriods(_ allCells: [HistoryPeriodCell], frame periodFrame: HistoryRulerFrame, window: Window,
-                             landmarks: HistoryLandmarks, context: CGContext, labels: Bool, targets: inout [HistoryRulerHitTarget]) {
-        let cells = landmarks.visiblePeriodCells(allCells, in: window.range)
-        let top = Self.laneHeight - 4, bottom = surfaceBottom - 2, height = bottom - top
-        let farthest = cells.map(\.distance).max() ?? 0
-        let calendar = Calendar.current
-        let titleFont = periodFrame == .year ? yearFont : cellFont
-        for cell in cells {
-            let left = x(at: cell.range.lowerBound) + 1, right = x(at: cell.range.upperBound) - 1
-            let width = right - left
-            guard right >= -5, left <= bounds.width + 5, width >= 2 else { continue }
-            let frame = CGRect(x: left, y: top, width: width, height: height)
-            UIColor.label.withAlphaComponent(0.05).setFill()
-            UIBezierPath(roundedRect: frame, cornerRadius: min(8, width / 2)).fill()
-            let tripCount = trips.filter { $0.lowerBound < cell.end && $0.upperBound > cell.start }.count
-            if periodFrame == .month {
-                let share = HistoryRulerCells.share(distance: cell.distance, farthest: farthest, floor: 80_000)
-                let barHeight = max(1.5, (height - 20) * CGFloat(share))
-                let barWidth = max(2, min(6, width * 0.18))
-                UIColor.systemBlue.withAlphaComponent(0.75).setFill()
-                UIBezierPath(roundedRect: CGRect(x: right - 4 - barWidth, y: bottom - 9 - barHeight, width: barWidth, height: barHeight),
-                             cornerRadius: 1.5).fill()
-            }
-            // Nights: where each day ended, as a band along the bottom.
-            for day in landmarks.dayCells[cell.days] {
-                guard let night = day.night else { continue }
-                let a = x(at: day.range.lowerBound), b = x(at: day.range.upperBound)
-                guard b >= -2, a <= bounds.width + 2 else { continue }
-                UIColor(WifiPlace.tint(for: night.color)).withAlphaComponent(0.9).setFill()
-                UIBezierPath(rect: CGRect(x: a, y: bottom - 6, width: max(0.5, b - a), height: 4)).fill()
-            }
-            context.saveGState()
-            context.clip(to: CGRect(x: max(left, 0), y: top, width: min(right, bounds.width) - max(left, 0), height: height))
-            let textX = max(left + 6, 6)
-            let room = min(right, bounds.width) - textX - (periodFrame == .month ? 12 : 4)
-            let title = periodFrame == .year ? String(calendar.component(.year, from: cell.start)) : monthText(cell.start, year: false)
-            let titleWidth = measure(title, font: titleFont)
-            if labels || periodFrame == .year {
-                if titleWidth <= room {
-                    (title as NSString).draw(at: CGPoint(x: textX, y: top + 4), withAttributes: [.font: titleFont, .foregroundColor: UIColor.label])
-                } else if periodFrame == .month, width >= 13, left >= 0, right <= bounds.width {
-                    let initial = String(title.prefix(1))
-                    (initial as NSString).draw(at: CGPoint(x: frame.midX - measure(initial, font: cellFont) / 2, y: top + 4),
-                                               withAttributes: [.font: cellFont, .foregroundColor: UIColor.label])
-                }
-                let distance = ReplayStatus.distanceText(cell.distance, metric: metric)
-                let detail = periodFrame == .year
-                    ? distance + (tripCount > 0 ? " · \(tripCount) trip\(tripCount == 1 ? "" : "s")" : "")
-                    : distance
-                let detailY = periodFrame == .year ? top + 20 : top + 17
-                if titleWidth <= room, measure(detail, font: smallFont) <= room {
-                    (detail as NSString).draw(at: CGPoint(x: textX, y: detailY), withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
-                } else if periodFrame == .year, titleWidth <= room, tripCount > 0 {
-                    let short = tripCount == 1 ? "1 trip" : "\(tripCount) trips"
-                    if measure(short, font: smallFont) <= room {
-                        (short as NSString).draw(at: CGPoint(x: textX, y: detailY), withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
-                    }
-                }
-            }
-            if periodFrame == .month, tripCount > 0, width >= 40 {
-                let chip = "\(tripCount) trip\(tripCount == 1 ? "" : "s")"
-                let chipWidth = min(width - 12, measure(chip, font: smallFont) + 10)
-                let chipFrame = CGRect(x: left + 6, y: bottom - 22, width: chipWidth, height: 12)
-                UIColor.systemRed.withAlphaComponent(0.18).setFill()
-                UIBezierPath(roundedRect: chipFrame, cornerRadius: 6).fill()
-                (chip as NSString).draw(in: chipFrame.insetBy(dx: 5, dy: 0).offsetBy(dx: 0, dy: 0.5),
-                                        withAttributes: [.font: smallFont, .foregroundColor: UIColor.systemRed])
-            }
-            context.restoreGState()
-            targets.append(.init(frame: frame, stretch: stretch(cell, frame: periodFrame), priority: 1))
-        }
-        for move in landmarks.homeMoves {
-            let x = x(at: move.index)
-            guard x >= 0, x <= bounds.width else { continue }
-            UIColor.label.setFill()
-            UIBezierPath(roundedRect: CGRect(x: x - 1, y: bottom - 12, width: 2, height: 12), cornerRadius: 1).fill()
-            if labels, periodFrame == .year {
-                ("moved" as NSString).draw(at: CGPoint(x: x + 4, y: bottom - 22), withAttributes: [.font: smallFont, .foregroundColor: UIColor.secondaryLabel])
-            }
-        }
-        guard labels, periodFrame == .month else { return }
-        var seen = Set<Int>()
-        var lastLabelEnd = -CGFloat.infinity
-        for cell in cells {
-            let year = calendar.component(.year, from: cell.start)
-            guard seen.insert(year).inserted, let interval = calendar.dateInterval(of: .year, for: cell.start) else { continue }
-            let x = x(at: landmarks.yearCells.first { $0.start == interval.start }?.range.lowerBound ?? cell.range.lowerBound)
-            guard x >= -20, x <= bounds.width + 20 else { continue }
-            context.setStrokeColor(UIColor.label.withAlphaComponent(0.5).cgColor)
-            context.setLineWidth(1)
-            context.move(to: CGPoint(x: x, y: 0)); context.addLine(to: CGPoint(x: x, y: 16)); context.strokePath()
-            let text = String(year)
-            let width = measure(text)
-            // A sliver of a year before the next divider drops its own label rather than the next year's.
-            let nextStart = landmarks.yearCells.first { $0.start > interval.start }.map { self.x(at: $0.range.lowerBound) } ?? bounds.width
-            // A year that began just past the left edge holds its label there instead of drawing it cut.
-            let start = max(0, x + 3)
-            guard start >= lastLabelEnd + 6, start + width <= min(bounds.width, nextStart - 4) else { continue }
-            lastLabelEnd = start + width
-            (text as NSString).draw(at: CGPoint(x: start, y: 2), withAttributes: [.font: font, .foregroundColor: UIColor.label])
-        }
-    }
-
-    // MARK: Empty
-
-    private func drawEmpty(context: CGContext) {
-        let center = bounds.width / 2
-        let baseline = surfaceBottom - 4
-        UIColor.label.withAlphaComponent(0.12).setStroke()
-        context.setLineWidth(1)
-        var x = center
-        while x > 0 {
-            context.move(to: CGPoint(x: x, y: baseline - 10)); context.addLine(to: CGPoint(x: x, y: baseline)); context.strokePath()
-            x -= scale.spacing
-        }
-        let title = "No history yet", subtitle = "Points appear here as WhereWolf records them"
-        let titleFont = UIFont.systemFont(ofSize: 13, weight: .semibold), subtitleFont = UIFont.systemFont(ofSize: 11)
-        (title as NSString).draw(at: CGPoint(x: center - measure(title, font: titleFont) / 2, y: 6),
-                                 withAttributes: [.font: titleFont, .foregroundColor: UIColor.label])
-        (subtitle as NSString).draw(at: CGPoint(x: center - measure(subtitle, font: subtitleFont) / 2, y: 24),
-                                    withAttributes: [.font: subtitleFont, .foregroundColor: UIColor.secondaryLabel])
-    }
-
-    // MARK: Labels
-
-    private var monthFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("MMM")
-        return formatter
-    }()
-    private var monthYearFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("MMM yyyy")
-        return formatter
-    }()
-    private var monthDayFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("MMM d")
-        return formatter
-    }()
-    private var startedTimeFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        return formatter
-    }()
-    private var startedDateFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        return formatter
-    }()
-    private func monthText(_ date: Date, year: Bool) -> String { (year ? monthYearFormatter : monthFormatter).string(from: date) }
-    private func monthDayText(_ date: Date) -> String { monthDayFormatter.string(from: date) }
-
-    private func drawLabels(in range: ClosedRange<Double>, stops: ArraySlice<HistoryStop>, gaps: ArraySlice<HistoryGap>, capsules: Bool,
-                            landmarks: HistoryLandmarks, context: CGContext, targets: inout [HistoryRulerHitTarget]) {
-        struct Label {
-            let text: String
-            let symbol: UIImage?
-            let color: UIColor
-            let ink: UIColor
-            let hairline: CGFloat?
-            let stretch: HistoryRulerStretch?
-            let capsule: Bool
-        }
-        var labels: [Label] = []
-        var candidates: [HistoryRulerLabelLayout.Candidate] = []
-        func add(_ text: String, at x: CGFloat, priority: HistoryRulerLabelLayout.Priority,
-                 symbol: UIImage? = nil, symbolAt symbolX: CGFloat? = nil, color: UIColor = .secondaryLabel, ink: UIColor? = nil,
-                 hairline: CGFloat? = nil, stretch: HistoryRulerStretch? = nil, capsule: Bool = false,
-                 sticky: Bool = false) {
-            let padding: CGFloat = capsule ? 12 : 0
-            let width = measure(text) + (symbol == nil ? 0 : 14) + padding
-            var frame = CGRect(x: x, y: 0, width: width, height: capsule ? 18 : 16)
-            // No label draws cut by an edge: a day, month or year whose start has just passed the left edge
-            // keeps naming its period there until it has scrolled out of sight; any other label is left out.
-            if sticky, frame.minX < 0, frame.maxX > 0 { frame.origin.x = 0 }
-            guard frame.minX >= -0.5, frame.maxX <= bounds.width + 0.5 else { return }
-            candidates.append(.init(id: labels.count, priority: priority, frame: frame,
-                symbolFrame: symbol.map { _ in CGRect(x: symbolX ?? x, y: 0, width: capsule ? 22 : 14, height: capsule ? 18 : 16) },
-                capsule: capsule))
-            labels.append(Label(text: text, symbol: symbol, color: color, ink: ink ?? color, hairline: hairline,
-                                stretch: stretch, capsule: capsule))
-        }
-        let markRange = mapping.weight > 0 ? range.lowerBound...min(Double(pointCount), range.upperBound + 1) : range
-        func spacedMarks(_ marks: [HistoryTimeMark]) -> ArraySlice<HistoryTimeMark> {
-            let visible = HistoryLandmarks.visibleMarks(marks, in: markRange)
-            var result: [HistoryTimeMark] = []
-            var index = visible.startIndex
-            while index < visible.endIndex {
-                let mark = visible[index]
-                result.append(mark)
-                let nextX = x(at: landmarks.markPosition(mark, mapping: mapping)) + 60
-                let start = index + 1
-                index = start + HistoryLandmarks.lowerBound(visible.endIndex - start) {
-                    x(at: landmarks.markPosition(visible[start + $0], mapping: mapping)) >= nextX
-                }
-            }
-            return result[...]
-        }
-        for (marks, priority, frame) in [(landmarks.years, HistoryRulerLabelLayout.Priority.year, HistoryRulerFrame.year),
-                                          (landmarks.months, .month, .month)] {
-            for mark in spacedMarks(marks) {
-                let x = x(at: landmarks.markPosition(mark, mapping: mapping))
-                add(landmarks.text(for: mark), at: x + 3, priority: priority, color: .label, hairline: x,
-                    stretch: landmarks.stretch(frame: frame, at: mark.time), sticky: true)
-            }
-        }
-        let visibleDays = Array(HistoryLandmarks.visibleMarks(landmarks.days, in: markRange))
-        let visibleDayXs = visibleDays.map { x(at: landmarks.markPosition($0, mapping: mapping)) }
-        let kept = HistoryRulerDayLines.merged(visibleDayXs)
-        let days = kept.map { visibleDays[$0] }, dayXs = kept.map { visibleDayXs[$0] }
-        let dayNames = HistoryRulerDayLines.names(xs: dayXs, full: days.map { measure(landmarks.text(for: $0)) },
-            letter: days.map { measure(landmarks.letter(for: $0)) }, ranks: days.map(landmarks.weekdayRank))
-        for index in days.indices {
-            let gap = min(index > 0 ? dayXs[index] - dayXs[index - 1] : .infinity,
-                          index + 1 < days.count ? dayXs[index + 1] - dayXs[index] : .infinity)
-            let color = UIColor.separator.cgColor
-            context.setStrokeColor(color.copy(alpha: color.alpha * HistoryRulerDayLines.opacity(gap: gap)) ?? color)
-            context.setLineWidth(0.5)
-            context.move(to: CGPoint(x: dayXs[index], y: 0))
-            context.addLine(to: CGPoint(x: dayXs[index], y: bounds.height))
-            context.strokePath()
-        }
-        // The day held at the left edge comes last, so it gives way to the next one instead of hiding it.
-        for index in days.indices.filter({ dayXs[$0] + 3 >= 0 }) + days.indices.filter({ dayXs[$0] + 3 < 0 })
-        where dayNames[index] != .none {
-            // Use the boundary's actual date even while its fine-scale label sits at the next fix.
-            add(dayNames[index] == .full ? landmarks.text(for: days[index]) : landmarks.letter(for: days[index]),
-                at: dayXs[index] + 3, priority: .day,
-                stretch: landmarks.stretch(frame: .day, at: days[index].time), sticky: true)
-        }
-        if firstFixVisible {
-            let startX = x(at: 0)
-            UIColor.systemGreen.setFill()
-            UIBezierPath(ovalIn: CGRect(x: startX - 3, y: surfaceBottom - 9, width: 6, height: 6)).fill()
-            let first = landmarks.rulerTimestamp(at: 0)
-            let today = Calendar.current.isDate(first, inSameDayAs: now)
-            add("Started " + (today ? startedTimeFormatter : startedDateFormatter).string(from: first), at: startX + 4,
-                priority: .started, color: .systemGreen)
-        }
-        // A stop capsule centers on its span even when the span is narrower than the text; a collision keeps the symbol.
-        for stop in stops {
-            let left = max(0, x(at: stop.id)), right = min(bounds.width, x(at: stop.end))
-            guard right >= left else { continue }
-            let width = measure(stop.label) + 14 + (capsules ? 12 : 0)
-            let start = max(0, min(bounds.width - width, (left + right - width) / 2))
-            let symbolWidth: CGFloat = capsules ? 22 : 14
-            add(stop.label, at: start, priority: .stop, symbol: symbol(for: stop),
-                symbolAt: max(0, min(bounds.width - symbolWidth, (left + right) / 2 - symbolWidth / 2)),
-                color: UIColor(WifiPlace.tint(for: stop.color)), ink: WifiPlace.ink(for: stop.color),
-                stretch: capsules ? stretch(stop) : nil, capsule: capsules)
-        }
-        for gap in gaps where gap.index < pointCount {
-            let center = (x(at: gap.index - 1) + x(at: gap.index)) / 2
-            let symbol = gap.flight == nil ? nil : flightSymbol
-            let width = measure(gap.label) + (symbol == nil ? 0 : 14)
-            let start = max(0, min(bounds.width - width, center - width / 2))
-            add(gap.label, at: start, priority: .gap, symbol: symbol, symbolAt: start,
-                color: gap.flight == nil ? .systemRed : .systemBlue,
-                stretch: stretch((gap.index - 1)...gap.index, title: gap.title))
-        }
-        let loadingDays: ArraySlice<HistoryLoadingDay> = (interval ?? 0) * scale.pointsPerTick < 86_400
-            ? landmarks.visibleLoadingDays(in: range) : []
-        for day in loadingDays {
-            let left = max(0, x(at: day.range.lowerBound)), right = min(bounds.width, x(at: day.range.upperBound))
-            guard right - left > 70 else { continue }
-            let symbol = day.isOnServer ? cloudSymbol : nil
-            let width = measure(day.label) + (symbol == nil ? 0 : 14)
-            if right - left > width + 12 {
-                let start = (left + right - width) / 2
-                add(day.label, at: start, priority: .loading, symbol: symbol, symbolAt: start,
-                    color: day.isOnServer ? .secondaryLabel : .tertiaryLabel)
-            }
-        }
-        let proposed = landmarks.timeLevel(in: markRange, pointsPerBar: scale.pointsPerTick,
-                                           spacing: Double(scale.spacing), mapping: mapping)
-        // Require a little extra room before restoring a finer label interval.
-        if let previous = labelLevel, proposed < previous {
-            let finer = landmarks.timeLevel(in: markRange, pointsPerBar: scale.pointsPerTick * 1.08,
-                                            spacing: Double(scale.spacing), mapping: mapping)
-            if finer < previous { labelLevel = finer }
-        } else { labelLevel = proposed }
-        let level = labelLevel ?? proposed
-        // Midnight is the day's own line. Where the coarsest times crowd, noon wins, and a time whose text would
-        // cross into the next day is left out, so a pinch adds and removes times without trading one for another.
-        let midnights = Set(visibleDays.map(\.time))
-        let times = HistoryLandmarks.visibleMarks(landmarks.timeMarks[level], in: markRange)
-            .filter { !midnights.contains($0.time) }
-        let coarsestTimes = level == landmarks.timeMarks.count - 1
-        var timeXs: [CGFloat] = []
-        for mark in coarsestTimes ? times.filter(landmarks.isNoon) + times.filter({ !landmarks.isNoon($0) }) : times {
-            let x = x(at: landmarks.markPosition(mark, mapping: mapping))
-            guard !timeXs.contains(where: { abs($0 - x) < 60 }) else { continue }
-            let text = landmarks.text(for: mark)
-            let next = HistoryLandmarks.lowerBound(dayXs.count) { dayXs[$0] > x }
-            guard next == dayXs.count || dayXs[next] - x >= measure(text) + 6 else { continue }
-            timeXs.append(x)
-            add(text, at: x + 3, priority: .time, hairline: x)
-        }
-        for placement in HistoryRulerLabelLayout.resolve(candidates) {
-            let label = labels[placement.id]
-            if let stretch = label.stretch {
-                targets.append(.init(frame: placement.frame, stretch: stretch, priority: 0))
-            }
-            if let x = label.hairline {
-                context.setStrokeColor(UIColor.tertiaryLabel.cgColor)
-                context.setLineWidth(0.5)
-                context.move(to: CGPoint(x: x, y: 13))
-                context.addLine(to: CGPoint(x: x, y: Self.laneHeight + 2))
-                context.strokePath()
-            }
-            var frame = placement.frame
-            if label.capsule {
-                let path = UIBezierPath(roundedRect: CGRect(x: frame.minX, y: 2, width: frame.width, height: 18), cornerRadius: 9)
-                label.color.withAlphaComponent(0.2).setFill()
-                path.fill()
-                label.color.withAlphaComponent(0.45).setStroke()
-                path.lineWidth = 1
-                path.stroke()
-                frame.origin.x += placement.symbolOnly ? 4 : 6
-                frame.size.width = max(0, frame.width - 12)
-            }
-            if let symbol = label.symbol {
-                symbol.draw(in: CGRect(x: frame.minX, y: label.capsule ? 5.5 : 2, width: 11, height: 11))
-                frame.origin.x += 14
-                frame.size.width = max(0, frame.width - 14)
-            }
-            if !placement.symbolOnly {
-                (label.text as NSString).draw(in: frame.offsetBy(dx: 0, dy: label.capsule ? 4 : 0),
-                                              withAttributes: [.font: font, .foregroundColor: label.ink])
-            }
-        }
-    }
-}
-
-// The shelf is the one time-linear surface: the frame around the view, with the places strip and a window.
-// Its marks are drawn once per frame, interval and history; the window and needle are views that only move.
-final class HistoryShelfView: UIView {
-    static let height: CGFloat = 44
-    static let gap: CGFloat = 8
-    static let travel = height + gap
-    // The step chevrons flank the track; time begins six points inside it, clear of its rounded ends.
-    static let trackInset: CGFloat = 36
-    static let stripInset: CGFloat = 42
-    static let minimumWindow: CGFloat = 12
-    static let transitionDuration = 0.3
-    var frame_: HistoryRulerFrame = .day
-    var interval = DateInterval(start: Date(), duration: 86_400)
-    var visible: ClosedRange<Date>?
-    var needle = Date()
-    var presentedWindow: ClosedRange<CGFloat>?
-    var presentedNeedle: CGFloat?
-    var landmarks: HistoryLandmarks?
-    var trips: [ClosedRange<Date>] = []
-    var reduceMotion = false
-    // A flight already carries the window from where it was shown, so only the marks move under it.
-    var windowRidesTransition = true
-    var canStepBack = true { didSet { if canStepBack != oldValue { back.isEnabled = canStepBack; updateStepActions() } } }
-    var canStepForward = true { didSet { if canStepForward != oldValue { forward.isEnabled = canStepForward; updateStepActions() } } }
-    var onScrubBegin: ((Date) -> Void)?
-    var onScrub: ((Date) -> Void)?
-    var onScrubEnd: ((Bool) -> Void)?
-    var onTap: ((Date) -> Void)?
-    var onStep: ((Int) -> Void)?
-    var onNudge: ((Int) -> Void)?
-    private let pan = UIPanGestureRecognizer()
-    private let tap = UITapGestureRecognizer()
-    private let clip = UIView()
-    private var plate = HistoryShelfPlate()
-    private var outgoing = HistoryShelfPlate()
-    private let windowHost = UIView()
-    private let windowView = UIView()
-    private let needleView = UIView()
-    private lazy var back = stepButton(-1)
-    private lazy var forward = stepButton(1)
-    private var animator: UIViewPropertyAnimator?
-    private var shown: HistoryShelfPlate.Spec?
-    private var scrubbing = false
-    private var grabOffset: CGFloat = 0
-    private var touching = false { didSet { if touching != oldValue { updatePressed() } } }
-    private(set) var transitions = 0
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .clear
-        isOpaque = false
-        // Time runs left to right in every locale, like the ruler.
-        semanticContentAttribute = .forceLeftToRight
-        clip.backgroundColor = .quaternarySystemFill
-        clip.layer.cornerRadius = 12
-        clip.layer.cornerCurve = .continuous
-        clip.clipsToBounds = true
-        clip.isUserInteractionEnabled = false
-        addSubview(clip)
-        for view in [outgoing.bands, outgoing.marks, plate.bands, plate.marks, windowHost] {
-            view.layer.anchorPoint = CGPoint(x: 0, y: 0.5)
-            clip.addSubview(view)
-        }
-        outgoing.isHidden = true
-        windowView.layer.cornerRadius = 9
-        windowView.layer.cornerCurve = .continuous
-        windowView.layer.borderWidth = 1.5
-        needleView.layer.cornerRadius = 1
-        needleView.backgroundColor = .systemBlue
-        windowHost.addSubview(windowView)
-        windowHost.addSubview(needleView)
-        addSubview(back)
-        addSubview(forward)
-        pan.addTarget(self, action: #selector(panned(_:)))
-        pan.maximumNumberOfTouches = 1
-        tap.addTarget(self, action: #selector(tapped(_:)))
-        addGestureRecognizer(pan)
-        addGestureRecognizer(tap)
-        isAccessibilityElement = true
-        accessibilityTraits = .adjustable
-        accessibilityLabel = "History shelf"
-        accessibilityHint = "Shows the frame around the ruler in plain time. Swipe up or down to move through it."
-        updatePressed()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (shelf: HistoryShelfView, _) in
-            shelf.updatePressed()
-            shelf.update()
-        }
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    private var track: CGRect { CGRect(x: Self.trackInset, y: 0, width: max(1, bounds.width - Self.trackInset * 2), height: bounds.height) }
-    private var strip: CGRect { CGRect(x: Self.stripInset, y: 0, width: max(1, bounds.width - Self.stripInset * 2), height: bounds.height) }
-    var stripFrame: CGRect { strip }
-    var trackFrame: CGRect { track }
-
-    // The frame ends where the next begins, so its last second is the latest a finger reaches: an end
-    // that belonged to the next frame paged the shelf under a finger resting on the edge.
-    func time(at x: CGFloat) -> Date {
-        let fraction = min(1, max(0, (x - strip.minX) / strip.width))
-        return interval.start.addingTimeInterval(min(max(0, interval.duration - 1), interval.duration * fraction))
-    }
-
-    func windowBounds(visible: ClosedRange<Date>, interval: DateInterval, needle: Date) -> ClosedRange<CGFloat> {
-        func fraction(_ time: Date) -> CGFloat {
-            min(1, max(0, CGFloat(time.timeIntervalSince(interval.start) / max(1, interval.duration))))
-        }
-        let left = fraction(visible.lowerBound), right = fraction(visible.upperBound)
-        if (right - left) * strip.width < Self.minimumWindow {
-            let half = min(0.5, Self.minimumWindow / 2 / strip.width)
-            let center = min(1 - half, max(half, fraction(needle)))
-            return (center - half)...(center + half)
-        }
-        return left...right
-    }
-
-    var windowBounds: ClosedRange<CGFloat>? {
-        presentedWindow ?? visible.map { windowBounds(visible: $0, interval: interval, needle: needle) }
-    }
-
-    var needleFraction: CGFloat {
-        presentedNeedle ?? min(1, max(0, CGFloat(needle.timeIntervalSince(interval.start) / max(1, interval.duration))))
-    }
-
-    // The times a scrub ticks at: the marks drawn for this frame.
-    var tickTimes: [Date] { shown?.ticks ?? [] }
-    var windowFrame: CGRect { windowView.frame.offsetBy(dx: track.minX, dy: 0) }
-    var needleX: CGFloat { strip.minX + needleFraction * strip.width }
-    var needleFrame: CGRect { needleView.frame.offsetBy(dx: track.minX, dy: 0) }
-    var isTransitioning: Bool { animator != nil }
-    var stepTargets: [CGRect] { [back.frame, forward.frame] }
-
-    private func stepButton(_ direction: Int) -> UIButton {
-        var style = UIButton.Configuration.plain()
-        style.image = UIImage(systemName: direction < 0 ? "chevron.left" : "chevron.right",
-                              withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold))
-        style.baseForegroundColor = .secondaryLabel
-        // The symbol sits in the middle of the column beside the track; the target reaches 44 points,
-        // eight of them over the track's end.
-        let spare = 44 - Self.trackInset
-        style.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: direction < 0 ? 0 : spare, bottom: 0, trailing: direction < 0 ? spare : 0)
-        let button = UIButton(configuration: style)
-        button.isAccessibilityElement = false
-        button.configurationUpdateHandler = { [weak self] button in
-            let pressed = button.isHighlighted && button.isEnabled
-            let change = {
-                button.alpha = !button.isEnabled ? 0.3 : pressed ? 0.5 : 1
-                button.transform = pressed ? CGAffineTransform(scaleX: 0.86, y: 0.86) : .identity
-            }
-            if self?.reduceMotion != false || button.window == nil { change() }
-            else { UIView.animate(withDuration: 0.12, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: change) }
-        }
-        button.addAction(UIAction { [weak self] _ in self?.onStep?(direction) }, for: .touchUpInside)
-        return button
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        clip.frame = track
-        for view in [outgoing.bands, outgoing.marks, plate.bands, plate.marks, windowHost] {
-            view.bounds = clip.bounds
-            view.center = CGPoint(x: 0, y: clip.bounds.midY)
-        }
-        back.bounds = CGRect(x: 0, y: 0, width: 44, height: 44)
-        back.center = CGPoint(x: 22, y: bounds.midY)
-        forward.bounds = back.bounds
-        forward.center = CGPoint(x: bounds.width - 22, y: bounds.midY)
-        update()
-    }
-
-    // Redraws the marks only when what they show changes; otherwise only the window and needle move.
-    func update() {
-        guard bounds.width > Self.stripInset * 2 else { return }
-        var spec = HistoryShelfPlate.Spec(frame: frame_, interval: interval, landmarks: landmarks, trips: trips,
-            size: clip.bounds.size, strip: strip.offsetBy(dx: -track.minX, dy: 0), calendar: .current, locale: .current,
-            style: traitCollection.userInterfaceStyle, contrast: traitCollection.accessibilityContrast,
-            scale: max(1, traitCollection.displayScale))
-        // Where the window and needle are on screen before a change of frame moves them.
-        var zoomedFrom: (window: CGRect, needle: CGRect)?
-        if spec != shown {
-            spec.buildMarks()
-            let previous = shown
-            shown = spec
-            let moved = previous.map { $0.frame != spec.frame || $0.interval != spec.interval } ?? false
-            if moved, let previous, previous.size == spec.size, !reduceMotion, window != nil, !isHidden, alpha > 0 {
-                let presented = (windowView.layer.presentation()?.frame ?? windowView.frame,
-                                 needleView.layer.presentation()?.frame ?? needleView.frame)
-                let slides = transition(from: previous, to: spec)
-                if !slides, windowRidesTransition, !windowView.isHidden { zoomedFrom = presented }
-            } else {
-                finishTransition()
-                plate.show(spec)
-            }
-            updateStepActions()
-        }
-        layoutWindow()
-        // A zoom moves the window's edges with the times they mark, at its own border width. Scaling it
-        // with the marks stretched the needle into a slab for the length of the transition.
-        if let zoomedFrom, let animator, !windowView.isHidden {
-            let window = windowView.frame, needle = needleView.frame
-            UIView.performWithoutAnimation {
-                windowView.frame = zoomedFrom.window
-                needleView.frame = zoomedFrom.needle
-            }
-            animator.addAnimations { [self] in
-                windowView.frame = window
-                needleView.frame = needle
-            }
-        }
-    }
-
-    private func layoutWindow() {
-        guard let window = windowBounds else {
-            windowView.isHidden = true
-            needleView.isHidden = true
-            return
-        }
-        windowView.isHidden = false
-        needleView.isHidden = false
-        let origin = strip.minX - track.minX
-        let left = origin + window.lowerBound * strip.width, right = origin + window.upperBound * strip.width
-        let frame = CGRect(x: left, y: 3, width: right - left, height: bounds.height - 6)
-        if windowView.frame != frame { windowView.frame = frame }
-        let needle = CGRect(x: origin + needleFraction * strip.width - 1, y: 6, width: 2, height: bounds.height - 12)
-        if needleView.frame != needle { needleView.frame = needle }
-    }
-
-    private func updatePressed() {
-        let blue = UIColor.systemBlue.resolvedColor(with: traitCollection)
-        let change = { [self] in
-            windowView.backgroundColor = blue.withAlphaComponent(touching ? 0.28 : 0.14)
-            windowView.layer.borderColor = blue.cgColor
-            needleView.backgroundColor = blue
-        }
-        if reduceMotion || window == nil { change() }
-        else { UIView.animate(withDuration: 0.15, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction], animations: change) }
-    }
-
-    // MARK: - Frame transitions
-
-    // Maps the strip's own span onto `left...right` of it; the strip starts `origin` inside the track.
-    private static func placement(_ left: CGFloat, _ right: CGFloat, origin: CGFloat, width: CGFloat) -> CGAffineTransform {
-        let scale = right - left
-        return CGAffineTransform(a: scale, b: 0, c: 0, d: 1, tx: origin * (1 - scale) + left * width, ty: 0)
-    }
-
-    // The old frame moves to where it lies on the new one's time axis while the new one arrives from the
-    // matching place, so a step slides by a frame and a change of frame zooms about the time they share.
-    // Returns whether the change is a slide between frames of one length.
-    @discardableResult
-    private func transition(from previous: HistoryShelfPlate.Spec, to spec: HistoryShelfPlate.Spec) -> Bool {
-        let width = strip.width, origin = strip.minX - track.minX
-        let length = max(1, spec.interval.duration)
-        let left = CGFloat(previous.interval.start.timeIntervalSince(spec.interval.start) / length)
-        let right = CGFloat(previous.interval.end.timeIntervalSince(spec.interval.start) / length)
-        let span = right - left
-        // A retarget starts from what is on screen.
-        let presented = (plate.bands.layer.presentation() ?? plate.bands.layer).affineTransform()
-        let presentedAlpha = CGFloat((plate.bands.layer.presentation() ?? plate.bands.layer).opacity)
-        animator?.stopAnimation(true)
-        animator = nil
-        swap(&plate, &outgoing)
-        plate.show(spec)
-        plate.isHidden = false
-        outgoing.isHidden = false
-        clip.bringSubviewToFront(plate.bands)
-        clip.bringSubviewToFront(plate.marks)
-        clip.bringSubviewToFront(windowHost)
-        let shownLeft = (presented.tx - origin * (1 - presented.a)) / max(1, width), shownRight = shownLeft + presented.a
-        let slides = abs(span - 1) < 0.01
-        // Far or very unequal frames have no shared stretch worth following; they crossfade.
-        let coherent = span > 1 / 12 && span < 12 && left > -3 && right < 4
-        outgoing.bands.transform = presented
-        outgoing.marks.transform = slides ? CGAffineTransform(translationX: presented.tx, y: 0) : .identity
-        outgoing.alpha = presentedAlpha
-        if coherent {
-            let scale = (shownRight - shownLeft) / span
-            let start = Self.placement(shownLeft - left * scale, shownLeft - left * scale + scale, origin: origin, width: width)
-            plate.bands.transform = start
-            plate.marks.transform = slides ? CGAffineTransform(translationX: start.tx, y: 0) : .identity
-            plate.alpha = slides ? 1 : 0
-            if windowRidesTransition, slides { windowHost.transform = start }
-        } else {
-            plate.bands.transform = .identity
-            plate.marks.transform = .identity
-            plate.alpha = 0
-        }
-        transitions += 1
-        let animator = UIViewPropertyAnimator(duration: Self.transitionDuration,
-            timingParameters: UICubicTimingParameters(controlPoint1: CGPoint(x: 0.2, y: 0.8), controlPoint2: CGPoint(x: 0.2, y: 1)))
-        animator.addAnimations { [self] in
-            if coherent {
-                outgoing.bands.transform = Self.placement(left, right, origin: origin, width: width)
-                if slides { outgoing.marks.transform = CGAffineTransform(translationX: left * width, y: 0) }
-            }
-            outgoing.alpha = slides && coherent ? 1 : 0
-            plate.bands.transform = .identity
-            plate.marks.transform = .identity
-            plate.alpha = 1
-            windowHost.transform = .identity
-        }
-        animator.addCompletion { [weak self] _ in
-            guard let self, self.animator === animator else { return }
-            self.finishTransition()
-        }
-        self.animator = animator
-        animator.startAnimation()
-        return slides && coherent
-    }
-
-    func finishTransition() {
-        animator?.stopAnimation(true)
-        animator = nil
-        outgoing.isHidden = true
-        outgoing.alpha = 1
-        for view in [outgoing.bands, outgoing.marks, plate.bands, plate.marks, windowHost] { view.transform = .identity }
-        plate.alpha = 1
-        plate.isHidden = false
-    }
-
-    // MARK: - Touches
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesBegan(touches, with: event)
-        touching = true
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesEnded(touches, with: event)
-        if !scrubbing { touching = false }
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        super.touchesCancelled(touches, with: event)
-        if !scrubbing { touching = false }
-    }
-
-    // A vertical drag belongs to the drawer.
-    override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard recognizer === pan else { return super.gestureRecognizerShouldBegin(recognizer) }
-        let velocity = pan.velocity(in: self)
-        return abs(velocity.x) >= abs(velocity.y)
-    }
-
-    // A drag that starts on the window carries it from where it is; one that starts elsewhere brings the
-    // needle to the finger.
-    func grabOffset(forTouchAt x: CGFloat) -> CGFloat {
-        let window = windowFrame
-        let reach = max(0, 44 - window.width) / 2
-        return x >= window.minX - reach && x <= window.maxX + reach ? needleX - x : 0
-    }
-
-    // A fling off either end of the strip steps a frame that way. A release never glides on: inertia
-    // here carried the needle past where the finger left it.
-    func stepAfterScrub(endingAt x: CGFloat, velocity: CGFloat) -> Int {
-        if x > strip.maxX, velocity > 500, canStepForward { return 1 }
-        if x < strip.minX, velocity < -500, canStepBack { return -1 }
-        return 0
-    }
-
-    func beginScrub(at x: CGFloat) {
-        scrubbing = true
-        touching = true
-        grabOffset = grabOffset(forTouchAt: x)
-        onScrubBegin?(time(at: x + grabOffset))
-    }
-
-    private func finishScrub(cancelled: Bool) {
-        scrubbing = false
-        touching = false
-        onScrubEnd?(cancelled)
-    }
-
-    @objc private func panned(_ pan: UIPanGestureRecognizer) {
-        let x = pan.location(in: self).x
-        switch pan.state {
-        case .began:
-            beginScrub(at: x - pan.translation(in: self).x)
-            onScrub?(time(at: x + grabOffset))
-        case .changed:
-            guard scrubbing else { return }
-            onScrub?(time(at: x + grabOffset))
-        case .ended:
-            guard scrubbing else { return }
-            finishScrub(cancelled: false)
-            let step = stepAfterScrub(endingAt: x, velocity: pan.velocity(in: self).x)
-            if step != 0 { onStep?(step) }
-        case .cancelled, .failed:
-            guard scrubbing else { return }
-            finishScrub(cancelled: true)
-        default: break
-        }
-    }
-
-    @objc private func tapped(_ tap: UITapGestureRecognizer) {
-        guard tap.state == .ended else { return }
-        let point = tap.location(in: self)
-        guard point.x >= strip.minX, point.x <= strip.maxX, !back.frame.contains(point), !forward.frame.contains(point) else { return }
-        onTap?(time(at: point.x))
-    }
-
-    // MARK: - Accessibility
-
-    override var accessibilityValue: String? {
-        get {
-            let name = frame_ == .all ? "all history" : "this \(frame_.rawValue.lowercased())"
-            return "\(needle.formatted(date: .abbreviated, time: .shortened)), in \(name)"
-        }
-        set {}
-    }
-
-    override func accessibilityIncrement() { onNudge?(1) }
-    override func accessibilityDecrement() { onNudge?(-1) }
-
-    private func updateStepActions() {
-        guard frame_ != .all else { accessibilityCustomActions = nil; return }
-        let name = frame_.rawValue.lowercased()
-        var actions: [UIAccessibilityCustomAction] = []
-        if canStepBack {
-            actions.append(UIAccessibilityCustomAction(name: "Previous \(name)") { [weak self] _ in self?.onStep?(-1); return true })
-        }
-        if canStepForward {
-            actions.append(UIAccessibilityCustomAction(name: "Next \(name)") { [weak self] _ in self?.onStep?(1); return true })
-        }
-        accessibilityCustomActions = actions
-    }
-}
-
-enum HistoryShelfLane {
-    static let tripLimit = 8
-
-    struct Band: Equatable {
-        var left: CGFloat
-        var right: CGFloat
-        let color: String
-        // The place, so two gray places side by side stay two bands; empty for a stop without a name.
-        var place = ""
-    }
-
-    // Bands butt against each other in time order with a hairline between places and never overlap: a short
-    // one keeps a visible minimum, neighbors of one place under a point apart join, a move too short to draw
-    // (under `close`) closes to the hairline, and a band squeezed under `keep` by a longer neighbor is left
-    // out. As separate pills they overlapped and read as beads at a week's scale.
-    static func placed(_ bands: [Band], minimum: CGFloat, keep: CGFloat, hairline: CGFloat, close: CGFloat = 1.5,
-                       within bounds: ClosedRange<CGFloat>, scale: CGFloat) -> [Band] {
-        func snap(_ x: CGFloat) -> CGFloat { (x * scale).rounded() / scale }
-        var result: [Band] = []
-        for var band in bands.sorted(by: { $0.left < $1.left }) {
-            band.left = snap(band.left); band.right = snap(band.right)
-            if band.right - band.left < minimum {
-                band.left = snap((band.left + band.right - minimum) / 2)
-                band.right = band.left + minimum
-            }
-            band.left = max(bounds.lowerBound, band.left)
-            band.right = min(bounds.upperBound, band.right)
-            if let last = result.last {
-                if last.color == band.color, last.place == band.place, band.left - last.right < 1 {
-                    result[result.count - 1].right = max(last.right, band.right)
-                    continue
-                }
-                if band.left - last.right < close { band.left = last.right + hairline }
-            }
-            guard band.right - band.left >= keep - 0.001 else { continue }
-            result.append(band)
-        }
-        return result
-    }
-}
-
-// One drawing of a shelf frame: the places strip in `bands`, which a change of frame may stretch, and the
-// ticks and labels in `marks`, which only slide or fade so type never distorts.
-private final class HistoryShelfPlate {
-    struct Spec: Equatable {
-        let frame: HistoryRulerFrame
-        let interval: DateInterval
-        let landmarks: HistoryLandmarks?
-        let trips: [ClosedRange<Date>]
-        let size: CGSize
-        let strip: CGRect
-        let calendar: Calendar
-        let locale: Locale
-        let style: UIUserInterfaceStyle
-        let contrast: UIAccessibilityContrast
-        let scale: CGFloat
-        var ticks: [Date] = []
-        var labels: [Label] = []
-
-        struct Label: Equatable {
-            let text: String
-            // Centered between two times, or set just after one.
-            let from: Date
-            let to: Date?
-        }
-
-        static func == (a: Spec, b: Spec) -> Bool {
-            a.frame == b.frame && a.interval == b.interval && a.landmarks === b.landmarks && a.trips == b.trips
-                && a.size == b.size && a.calendar == b.calendar && a.locale == b.locale && a.style == b.style
-                && a.contrast == b.contrast && a.scale == b.scale
-        }
-
-        init(frame: HistoryRulerFrame, interval: DateInterval, landmarks: HistoryLandmarks?, trips: [ClosedRange<Date>],
-             size: CGSize, strip: CGRect, calendar: Calendar, locale: Locale, style: UIUserInterfaceStyle,
-             contrast: UIAccessibilityContrast, scale: CGFloat) {
-            self.frame = frame; self.interval = interval; self.landmarks = landmarks; self.trips = trips
-            self.size = size; self.strip = strip; self.calendar = calendar; self.locale = locale
-            self.style = style; self.contrast = contrast; self.scale = scale
-        }
-
-        func x(at time: Date) -> CGFloat {
-            strip.minX + strip.width * CGFloat(time.timeIntervalSince(interval.start) / max(1, interval.duration))
-        }
-
-        // Hour, weekday, week, month or year marks, as the frame needs.
-        mutating func buildMarks() {
-            ticks.removeAll(); labels.removeAll()
-            var calendar = calendar
-            calendar.locale = locale
-            // A frame at Live ends now, so its marks fall on the calendar's boundaries inside it rather
-            // than at fixed offsets from its start.
-            let firstDay = calendar.startOfDay(for: interval.start)
-            switch frame {
-            case .day:
-                let hours = DateFormatter(), weekdays = DateFormatter()
-                for formatter in [hours, weekdays] {
-                    formatter.calendar = calendar; formatter.locale = locale; formatter.timeZone = calendar.timeZone
-                }
-                hours.setLocalizedDateFormatFromTemplate("j")
-                weekdays.setLocalizedDateFormatFromTemplate("EEE")
-                var time = firstDay
-                while time < interval.end {
-                    if time > interval.start {
-                        ticks.append(time)
-                        let midnight = calendar.component(.hour, from: time) == 0
-                        labels.append(Label(text: (midnight ? weekdays : hours).string(from: time),
-                                            from: time.addingTimeInterval(-3 * 3_600), to: time.addingTimeInterval(3 * 3_600)))
-                    }
-                    time = time.addingTimeInterval(6 * 3_600)
-                }
-            case .week:
-                let cell = strip.width / 7
-                let symbols = cell >= 30 ? calendar.shortWeekdaySymbols : calendar.veryShortWeekdaySymbols
-                var day = firstDay
-                while day < interval.end {
-                    let next = calendar.date(byAdding: .day, value: 1, to: day) ?? interval.end
-                    if day > interval.start { ticks.append(day) }
-                    labels.append(Label(text: symbols[calendar.component(.weekday, from: day) - 1],
-                                        from: max(day, interval.start), to: min(next, interval.end)))
-                    day = next
-                }
-            case .month:
-                var day = firstDay
-                while day < interval.end {
-                    if calendar.component(.weekday, from: day) == calendar.firstWeekday, day > interval.start {
-                        ticks.append(day)
-                        labels.append(Label(text: String(calendar.component(.day, from: day)), from: day, to: nil))
-                    }
-                    day = calendar.date(byAdding: .day, value: 1, to: day) ?? interval.end
-                }
-            case .year:
-                let cell = strip.width / 12
-                let symbols = cell >= 30 ? calendar.shortMonthSymbols : calendar.veryShortMonthSymbols
-                var month = calendar.dateInterval(of: .month, for: interval.start)?.start ?? interval.start
-                while month < interval.end {
-                    let next = calendar.date(byAdding: .month, value: 1, to: month) ?? interval.end
-                    if month > interval.start { ticks.append(month) }
-                    let index = calendar.component(.month, from: month) - 1
-                    if symbols.indices.contains(index) {
-                        labels.append(Label(text: symbols[index], from: max(month, interval.start), to: min(next, interval.end)))
-                    }
-                    month = next
-                }
-            case .all:
-                guard var year = calendar.dateInterval(of: .year, for: interval.start)?.start else { break }
-                while year < interval.end {
-                    let next = calendar.date(byAdding: .year, value: 1, to: year) ?? interval.end
-                    if year > interval.start { ticks.append(year) }
-                    labels.append(Label(text: String(calendar.component(.year, from: year)), from: max(interval.start, year), to: min(interval.end, next)))
-                    year = next
-                }
-            }
-        }
-    }
-
-    final class Drawing: UIView {
-        var spec: Spec? { didSet { setNeedsDisplay() } }
-        let marks: Bool
-
-        init(marks: Bool) {
-            self.marks = marks
-            super.init(frame: .zero)
-            backgroundColor = .clear
-            isOpaque = false
-            isUserInteractionEnabled = false
-            contentMode = .redraw
-        }
-
-        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-        override func draw(_ rect: CGRect) {
-            guard let spec else { return }
-            if marks { drawMarks(spec) } else { drawBands(spec) }
-        }
-
-        // The lane reads thick where you stayed, in the place's color, thin where you moved, dashed blue where
-        // you flew and dashed red where nothing was recorded.
-        private static let lane = (top: CGFloat(26), height: CGFloat(8))
-        private static let flightFont = UIFont.systemFont(ofSize: 9, weight: .semibold)
-        private static let flightSymbol = UIImage(systemName: "airplane",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))?
-            .withTintColor(.systemBlue, renderingMode: .alwaysOriginal)
-
-        private static let cloudSymbol = UIImage(systemName: "icloud",
-            withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .semibold))
-
-        private typealias Band = HistoryShelfLane.Band
-
-        private func drawBands(_ spec: Spec) {
-            guard let landmarks = spec.landmarks, let context = UIGraphicsGetCurrentContext() else { return }
-            let strip = spec.strip, interval = spec.interval
-            let pixel = 1 / spec.scale
-            let lane = CGRect(x: strip.minX, y: Self.lane.top, width: strip.width, height: Self.lane.height)
-            // The recorded stretch, so time before the first fix and after the newest reads as empty.
-            if let first = landmarks.timestamps.first, let last = landmarks.timestamps.last, first < interval.end, last > interval.start {
-                let left = spec.x(at: max(interval.start, first)), right = max(spec.x(at: min(interval.end, last)), spec.x(at: max(interval.start, first)) + 2)
-                UIColor.label.withAlphaComponent(spec.contrast == .high ? 0.5 : 0.25).setFill()
-                UIBezierPath(roundedRect: CGRect(x: left, y: lane.midY - 1, width: right - left, height: 2), cornerRadius: 1).fill()
-            }
-            func noData(_ left: CGFloat, _ right: CGFloat, color: UIColor = .systemRed) {
-                let right = max(right, left + 4)
-                context.clear(CGRect(x: left, y: lane.midY - 1, width: right - left, height: 2))
-                let dashes = UIBezierPath()
-                dashes.move(to: CGPoint(x: left, y: lane.midY))
-                dashes.addLine(to: CGPoint(x: right, y: lane.midY))
-                dashes.lineWidth = 2
-                dashes.setLineDash([2, 2], count: 2, phase: 0)
-                color.setStroke()
-                dashes.stroke()
-            }
-            // An airplane on the flight's dashes, with its route where the stretch has room.
-            func flightLabel(_ flight: DawarichFlight, _ left: CGFloat, _ right: CGFloat) {
-                guard let symbol = Self.flightSymbol else { return }
-                let attributes: [NSAttributedString.Key: Any] = [.font: Self.flightFont, .foregroundColor: UIColor.systemBlue]
-                let route = flight.route as NSString
-                let full = symbol.size.width + 3 + ceil(route.size(withAttributes: attributes).width)
-                let showsRoute = right - left >= full + 8
-                let width = showsRoute ? full : symbol.size.width
-                guard right - left >= symbol.size.width + 4 else { return }
-                let x = ((left + right - width) / 2 * spec.scale).rounded() / spec.scale
-                context.clear(CGRect(x: x - 3, y: lane.minY - 3, width: width + 6, height: lane.height + 6))
-                symbol.draw(at: CGPoint(x: x, y: lane.midY - symbol.size.height / 2))
-                if showsRoute {
-                    route.draw(at: CGPoint(x: x + symbol.size.width + 3, y: lane.midY - Self.flightFont.lineHeight / 2),
-                               withAttributes: attributes)
-                }
-            }
-            // Dotted where the server holds days this phone has not downloaded. The stops the server named there are
-            // drawn paler below, with a cloud where there is room.
-            let remote = landmarks.serverStretches.compactMap { stretch -> (left: CGFloat, right: CGFloat)? in
-                guard stretch.end > interval.start, stretch.start < interval.end else { return nil }
-                let left = spec.x(at: max(interval.start, stretch.start)), right = spec.x(at: min(interval.end, stretch.end))
-                return right - left >= 3 ? (left, right) : nil
-            }
-            for (left, right) in remote {
-                context.clear(CGRect(x: left, y: lane.midY - 1, width: right - left, height: 2))
-                let dots = UIBezierPath()
-                dots.move(to: CGPoint(x: left + 1, y: lane.midY))
-                dots.addLine(to: CGPoint(x: right - 1, y: lane.midY))
-                dots.lineWidth = 2
-                dots.lineCapStyle = .round
-                dots.setLineDash([0, 5], count: 2, phase: 0)
-                UIColor.label.setStroke()
-                dots.stroke()
-            }
-            var bands: [Band] = []
-            let fine = spec.frame == .day || spec.frame == .week
-            if fine {
-                for gap in landmarks.gaps {
-                    let end = landmarks.rulerTimestamp(at: gap.index), start = end.addingTimeInterval(-gap.duration)
-                    guard end >= interval.start, start <= interval.end else { continue }
-                    let left = spec.x(at: max(interval.start, start)), right = spec.x(at: min(interval.end, end))
-                    noData(left, right, color: gap.flight == nil ? .systemRed : .systemBlue)
-                    if let flight = gap.flight { flightLabel(flight, left, right) }
-                }
-                let stops = landmarks.stops
-                var index = HistoryLandmarks.lowerBound(stops.count) { stops[$0].departure >= interval.start }
-                while index < stops.count, stops[index].arrival < interval.end {
-                    bands.append(Band(left: spec.x(at: max(interval.start, stops[index].arrival)),
-                                      right: spec.x(at: min(interval.end, stops[index].departure)), color: stops[index].color,
-                                      place: stops[index].nameID ?? stops[index].name ?? ""))
-                    index += 1
-                }
-            } else {
-                // Where each day ended. A day without a night place that also lost data draws as no data.
-                for cell in landmarks.dayCells where cell.day < interval.end && cell.day.addingTimeInterval(86_400) > interval.start {
-                    let left = spec.x(at: max(interval.start, cell.day)), right = spec.x(at: min(interval.end, cell.day.addingTimeInterval(86_400)))
-                    if let night = cell.night { bands.append(Band(left: left, right: right, color: night.color, place: night.name ?? "")) }
-                    else if cell.hasGap, right - left >= 3 { noData(left, right) }
-                }
-            }
-            // A night is a day wide, under a point across a year; hairlines there would swallow single nights.
-            let roomy = fine || strip.width / CGFloat(max(1, interval.duration / 86_400)) >= 3
-            // Bands that touch form one bar: only where the thin line meets it are the ends rounded. Rounding
-            // every band made short ones read as beads again.
-            let laid = HistoryShelfLane.placed(bands, minimum: fine ? 2 : 1.5, keep: fine ? 1 : 0.5, hairline: roomy ? pixel : 0,
-                                               within: strip.minX...strip.maxX, scale: spec.scale)
-            for (index, band) in laid.enumerated() {
-                var corners: UIRectCorner = []
-                if index == 0 || band.left - laid[index - 1].right > pixel + 0.01 { corners.formUnion([.topLeft, .bottomLeft]) }
-                if index == laid.count - 1 || laid[index + 1].left - band.right > pixel + 0.01 { corners.formUnion([.topRight, .bottomRight]) }
-                let rect = CGRect(x: band.left, y: lane.minY, width: band.right - band.left, height: lane.height)
-                let radius = min(2.5, rect.width / 2)
-                UIColor(WifiPlace.tint(for: band.color)).setFill()
-                UIBezierPath(roundedRect: rect, byRoundingCorners: corners, cornerRadii: CGSize(width: radius, height: radius)).fill()
-            }
-            for (left, right) in remote {
-                context.saveGState()
-                context.setBlendMode(.destinationOut)
-                UIColor.black.withAlphaComponent(spec.contrast == .high ? 0.4 : 0.55).setFill()
-                context.fill(CGRect(x: left, y: lane.minY, width: right - left, height: lane.height))
-                context.restoreGState()
-                if right - left >= 36, let symbol = Self.cloudSymbol {
-                    let x = ((left + right - symbol.size.width) / 2 * spec.scale).rounded() / spec.scale
-                    context.clear(CGRect(x: x - 3, y: lane.minY - 3, width: symbol.size.width + 6, height: lane.height + 6))
-                    symbol.withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal)
-                        .draw(at: CGPoint(x: x, y: lane.midY - symbol.size.height / 2))
-                }
-            }
-            // Recorded trips underline the lane while they are few enough to find one by. An automation that
-            // starts a trip for every drive dots a whole week with them, which only repeats the lane.
-            let chips = HistoryShelfLane.placed(spec.trips.compactMap { trip -> Band? in
-                guard trip.upperBound > interval.start, trip.lowerBound < interval.end else { return nil }
-                return Band(left: spec.x(at: max(interval.start, trip.lowerBound)), right: spec.x(at: min(interval.end, trip.upperBound)), color: "")
-            }, minimum: 4, keep: 2, hairline: 0, close: 0, within: strip.minX...strip.maxX, scale: spec.scale)
-            if chips.count <= HistoryShelfLane.tripLimit {
-                UIColor.systemRed.withAlphaComponent(0.9).setFill()
-                for chip in chips {
-                    UIBezierPath(roundedRect: CGRect(x: chip.left, y: lane.maxY + 2.5, width: chip.right - chip.left, height: 2.5),
-                                 cornerRadius: 1.25).fill()
-                }
-            }
-        }
-
-        private func drawMarks(_ spec: Spec) {
-            let strip = spec.strip
-            let pixel = 1 / spec.scale
-            // Stubs between the labels and the lane; full-height ticks crossed the bands.
-            UIColor.label.withAlphaComponent(spec.contrast == .high ? 0.5 : 0.25).setFill()
-            for tick in spec.ticks {
-                let x = (spec.x(at: tick) * spec.scale).rounded() / spec.scale
-                guard x > strip.minX + 1, x < strip.maxX - 1 else { continue }
-                UIBezierPath(rect: CGRect(x: x, y: 19, width: pixel, height: 5)).fill()
-            }
-            let font = UIFont.monospacedDigitSystemFont(ofSize: 10, weight: .medium)
-            let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor.secondaryLabel]
-            var edge = strip.minX
-            for label in spec.labels {
-                let width = ceil((label.text as NSString).size(withAttributes: attributes).width)
-                let x: CGFloat
-                if let to = label.to {
-                    let left = spec.x(at: label.from), right = spec.x(at: to)
-                    guard spec.frame == .day || right - left >= width + 4 else { continue }
-                    x = (left + right - width) / 2
-                } else {
-                    x = spec.x(at: label.from) + 3
-                }
-                guard x >= edge, x + width <= strip.maxX else { continue }
-                (label.text as NSString).draw(at: CGPoint(x: x, y: 5), withAttributes: attributes)
-                edge = x + width + 4
-            }
-        }
-    }
-
-    let bands = Drawing(marks: false)
-    let marks = Drawing(marks: true)
-    var isHidden: Bool {
-        get { bands.isHidden }
-        set { bands.isHidden = newValue; marks.isHidden = newValue }
-    }
-    var alpha: CGFloat {
-        get { bands.alpha }
-        set { bands.alpha = newValue; marks.alpha = newValue }
-    }
-
-    func show(_ spec: Spec) {
-        bands.spec = spec
-        marks.spec = spec
-    }
-}
-
 private final class HistoryRulerCoarseBubble: UIView {
-    let captionLabel = UILabel()
     let valueLabel = UILabel()
     private let eventLabel = UILabel()
     private var event: HistoryStopBoundary?
@@ -4492,12 +2730,6 @@ private final class HistoryRulerCoarseBubble: UIView {
         material.layer.cornerRadius = 12
         addSubview(material)
 
-        let captionFont = UIFont.preferredFont(forTextStyle: .caption2)
-        captionLabel.font = UIFont(descriptor: captionFont.fontDescriptor.withSymbolicTraits(.traitBold)
-                                  ?? captionFont.fontDescriptor, size: 0)
-        captionLabel.textColor = .label
-        captionLabel.textAlignment = .center
-        captionLabel.adjustsFontForContentSizeCategory = true
         valueLabel.font = .preferredFont(forTextStyle: .subheadline)
         valueLabel.textColor = .label
         valueLabel.adjustsFontForContentSizeCategory = true
@@ -4505,15 +2737,13 @@ private final class HistoryRulerCoarseBubble: UIView {
         valueLabel.minimumScaleFactor = 0.75
         valueLabel.adjustsFontSizeToFitWidth = true
         valueLabel.textAlignment = .center
-        captionLabel.adjustsFontSizeToFitWidth = true
-        captionLabel.minimumScaleFactor = 0.75
         eventLabel.font = .preferredFont(forTextStyle: .caption1)
         eventLabel.textAlignment = .center
         eventLabel.adjustsFontForContentSizeCategory = true
         eventLabel.adjustsFontSizeToFitWidth = true
         eventLabel.minimumScaleFactor = 0.7
         eventLabel.isHidden = true
-        for label in [captionLabel, valueLabel, eventLabel] {
+        for label in [valueLabel, eventLabel] {
             label.isAccessibilityElement = false
             material.contentView.addSubview(label)
         }
@@ -4530,8 +2760,6 @@ private final class HistoryRulerCoarseBubble: UIView {
         let eventHeight = event == nil ? 0 : ceil(eventLabel.font.lineHeight) + 3
         eventLabel.frame = CGRect(x: inset, y: valueHeight + 10, width: bounds.width - inset * 2,
                                  height: max(0, eventHeight - 3))
-        captionLabel.frame = CGRect(x: inset, y: valueHeight + 10 + eventHeight, width: bounds.width - inset * 2,
-                                   height: ceil(captionLabel.font.lineHeight))
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: layer.cornerRadius).cgPath
     }
 
@@ -4553,7 +2781,7 @@ private final class HistoryRulerCoarseBubble: UIView {
     }
 
     var preferredHeight: CGFloat {
-        ceil(captionLabel.font.lineHeight + valueLabel.font.lineHeight) + 17
+        ceil(valueLabel.font.lineHeight) + 14
             + (event == nil ? 0 : ceil(eventLabel.font.lineHeight) + 3)
     }
 
@@ -4566,54 +2794,33 @@ private final class HistoryRulerCoarseBubble: UIView {
 final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
     private let scrollView = HistoryRulerScrollView()
     private let contentView = UIView()
-    private let ticks = HistoryRulerTicks()
+    private let ticks = HistoryTimelineTrack()
     private let coarsePress: UILongPressGestureRecognizer
     private let pinch: UIPinchGestureRecognizer
     private let labelTap = UITapGestureRecognizer()
-    private let frameStrip = UIStackView()
-    private let crumbScroll = UIScrollView()
-    private let shelf = HistoryShelfView()
-    private var crumbButtons: [UIButton] = []
-    private var crumbs: [HistoryRulerCrumb] = []
-    private struct CrumbKey: Equatable {
+    private var viewFrame: HistoryRulerFrame = .day
+    // The frame a tap is flying to; the map's routes switch to it once, at takeoff.
+    private struct FlightView { let interval: DateInterval? }
+    private var flightView: FlightView?
+    private var reportedViewInterval: DateInterval?
+    private var hasReportedViewInterval = false
+    private var viewIntervalRevision = 0
+    private struct StatusKey: Equatable {
+        let frame: HistoryRulerFrame
         let day: Date
         let today: Date
-        let span: TimeInterval
-        let level: HistoryRulerLevel
-        let shelf: HistoryRulerFrame?
-        let empty: Bool
-        let active: Bool
+        let subject: HistoryTimelineReader.Subject?
+        let landmarks: ObjectIdentifier
+        let trips: [ClosedRange<Date>]
+        let metric: Bool
         let calendar: Calendar
         let locale: Locale
-        let textSize: UIContentSizeCategory
     }
-    private var crumbKey: CrumbKey?
-    // Render fixtures hold the shelf at one frame; in use both frames follow the ruler.
-    private var heldShelfFrame: HistoryRulerFrame?
-    private var scrubShelfFrame: HistoryRulerFrame?
-    private var rollingShelf: (frame: HistoryRulerFrame, interval: DateInterval)?
-    private var shelfFrame: HistoryRulerFrame = .day
-    private var viewFrame: HistoryRulerFrame = .day
-    private var reportedShelfInterval: DateInterval?
-    private var hasReportedShelfInterval = false
-    private var shelfIntervalRevision = 0
-    private var shelfScrubbing = false {
-        didSet {
-            if !shelfScrubbing { scrubShelfFrame = nil }
-            FieldLog.setFlag("shelf.scrub", on: shelfScrubbing)
-        }
-    }
-    private var shelfLaidOut = false
-    private var chromeLaidOut = true
+    private var statusKey: StatusKey?
+    private var statusRevision = 0
+    private(set) var status = HistoryTimelineStatus()
     private var laidOutRuler = CGRect.null
-    private var foldRevision = 0
-    private(set) var foldOffset: CGFloat = 0
-    private var lastShelfTick: Int?
-    private(set) var shelfTickFeedbacks = 0
     private var fadeLink: CADisplayLink?
-    static func height(shelf: Bool, chrome: Bool = true) -> CGFloat {
-        (chrome ? 44 + (shelf ? HistoryShelfView.travel : 0) : 0) + HistoryRulerTicks.rulerHeight
-    }
     private var stretchElements: [HistoryRulerStretchElement] = []
     private let coarseBubble = HistoryRulerCoarseBubble(frame: .zero)
     private let normalAccessibilityHint = "Older points are on the left. Drag right to browse them, or left toward Live. Pinch to change the scale; hold to scrub."
@@ -4647,20 +2854,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         static let duration = 0.45
     }
     private(set) var liveScroll: LiveScroll?
-    private struct ShelfFlight {
-        let frame: HistoryRulerFrame
-        let interval: DateInterval
-        // The frame the ruler will be in on landing; the map's routes switch to it once, at takeoff.
-        let view: DateInterval?
-        let visible: ClosedRange<Date>
-        let needle: Date
-        let from: ClosedRange<CGFloat>
-        let to: ClosedRange<CGFloat>
-        let fromNeedle: CGFloat
-        let toNeedle: CGFloat
-        var progress: CGFloat = 0
-    }
-    private var shelfFlight: ShelfFlight?
     private var liveLink: CADisplayLink?
     private var pendingScaleCommit: Int?
     private var reportsContinuousScale = false
@@ -4700,7 +2893,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     private var motionPosition: Double {
         ticks.mapping.reverseCoordinate(at: position) / ticks.scale.pointsPerTick * Double(ticks.scale.spacing)
     }
-    private var held: Bool { coarseDragging || pinching || shelfScrubbing }
+    private var held: Bool { coarseDragging || pinching }
     private var moving: Bool { dragging || decelerating || held || liveScroll != nil }
     private var coarseBubbleVisible: Bool { coarseBubble.superview != nil }
 
@@ -4753,26 +2946,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         }
         scrollView.addSubview(contentView)
         addSubview(scrollView)
-        frameStrip.axis = .horizontal
-        frameStrip.distribution = .fill
-        frameStrip.alignment = .center
-        frameStrip.spacing = 2
-        crumbScroll.showsHorizontalScrollIndicator = false
-        crumbScroll.alwaysBounceHorizontal = false
-        crumbScroll.addSubview(frameStrip)
-        addSubview(crumbScroll)
-        shelf.isHidden = true
-        addSubview(shelf)
-        shelf.onScrubBegin = { [weak self] time in self?.beginShelfScrub(at: time) }
-        shelf.onScrub = { [weak self] time in self?.moveShelf(to: time) }
-        shelf.onScrubEnd = { [weak self] cancelled in self?.endShelfScrub(cancelled: cancelled) }
-        shelf.onTap = { [weak self] time in self?.fly(to: time) }
-        shelf.onStep = { [weak self] direction in
-            guard let self, self.canStepShelf(direction) else { return }
-            self.selectionFeedback.selectionChanged()
-            self.stepShelf(direction)
-        }
-        shelf.onNudge = { [weak self] direction in self?.nudgeShelf(direction) }
         ticks.onHitTargetsChanged = { [weak self] in
             if UIAccessibility.isVoiceOverRunning { self?.updateStretchAccessibility() }
         }
@@ -4788,11 +2961,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         pinch.delegate = self
         pinch.addTarget(self, action: #selector(pinchChanged(_:)))
         addGestureRecognizer(pinch)
-        layoutCrumbs()
-        scrollView.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: "Finer Scale", target: self, selector: #selector(finerScale)),
-            UIAccessibilityCustomAction(name: "Coarser Scale", target: self, selector: #selector(coarserScale))
-        ]
+        updateScaleActions()
         NotificationCenter.default.addObserver(self, selector: #selector(accessibilityStatusChanged),
             name: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil)
 #if targetEnvironment(simulator)
@@ -4843,8 +3012,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         if !moving { ticks.landmarks = configuration.landmarks }
         ticks.highlight = configuration.highlight
         ticks.trips = configuration.trips
-        ticks.metric = configuration.metric
-        shelf.trips = configuration.trips
         ticks.pointCount = configuration.rulerPointCount
         if !moving {
             ticks.interval = HistoryRulerCoarseDrag.estimatedInterval(pointCount: configuration.rulerPointCount,
@@ -4873,24 +3040,17 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         pinch.isEnabled = configuration.active
         if configuration.reduceMotion, scaleEase != nil { finishScale() }
         scrollView.decelerationRate = configuration.reduceMotion ? .fast : .normal
-        if configuration.active && held { updateCoarseBubble() }
+        if configuration.active && coarseDragging { updateCoarseBubble() }
         if !configuration.active { removeCoarseBubble() }
-        configureCrumbs()
         updateAccessibility()
         if returnsToLive {
             updateGeometry(at: Double(ticks.tickCount) - shownIndex)
             startLiveScroll()
         }
-        // SwiftUI sets the new height after this update. Laying the rows out in the old one would give a moving
-        // scroll view no height for a moment, so that layout waits for the bounds.
-        let heightPending = configuration.showsCrumbs && bounds.height > 0 && abs(bounds.height
-            - HistoryRulerContainer.height(shelf: configuration.shelfShown, chrome: configuration.chromeShown)) > 0.5
-        if !heightPending || !moving {
-            updateGeometry()
-            if !moving { updateGeometry(at: configuration.position) }
-        }
+        updateGeometry()
+        if !moving { updateGeometry(at: configuration.position) }
         redraw()
-        if !moving { evaluateShelf() }
+        updateStretchAccessibility()
         if configuration.reduceMotion, let scroll = liveScroll {
             advanceLiveScroll(at: scroll.start + LiveScroll.duration + 1)
         }
@@ -4924,11 +3084,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
 
     private func startLiveScroll(to target: Double = 0) {
         liveScroll = LiveScroll(from: position, to: target, start: ProcessInfo.processInfo.systemUptime)
-        // The way back to Live folds the rows as it flies, not after it lands: the ruler holds still either way.
-        if target == 0, let configuration, configuration.showsCrumbs, configuration.chromeShown,
-           drawer?.anchorsResizeToBottom == true {
-            configuration.onChrome(false)
-        }
         let target = HistoryRulerLiveFrameTarget(ruler: self)
         let link = CADisplayLink(target: target, selector: #selector(HistoryRulerLiveFrameTarget.frame(_:)))
         let maximum = Float(window?.windowScene?.screen.maximumFramesPerSecond ?? 60)
@@ -4940,7 +3095,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     func advanceLiveScroll(at time: Double) {
         guard let scroll = liveScroll else { return }
         let progress = min(1, max(0, (time - scroll.start) / LiveScroll.duration))
-        shelfFlight?.progress = CGFloat(1 - pow(1 - progress, 3))
         let from = ticks.mapping.reverseCoordinate(at: scroll.from), to = ticks.mapping.reverseCoordinate(at: scroll.to)
         updateGeometry(at: progress < 1 ? ticks.mapping.reversePosition(at: to + (from - to) * pow(1 - progress, 3)) : scroll.to)
         redraw()
@@ -4950,11 +3104,9 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         else { finishMotion(at: scroll.to) }
     }
 
-    // A shelf tap flies the needle there at the scale it shows, like Live flies home.
+    // A tap on the open track flies the needle there at the scale it shows, like Live flies home.
     func fly(to time: Date) {
         guard let configuration, configuration.active, !held else { return }
-        let fromWindow = shelf.windowBounds
-        let fromNeedle = shelf.needleFraction
         cancelMotion(notifying: false)
         let target = Double(configuration.rulerPointCount) - rulerIndex(at: time)
         interactionLiveEdge = configuration.onBegin()
@@ -4965,17 +3117,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
             finishMotion(at: target)
             return
         }
-        if shelfLaidOut, let fromWindow, let visible = visibleTimeRange(at: target) {
-            let frame = currentShelfFrame(at: target)
-            let needle = timeAtPosition(target)
-            if let interval = shelfInterval(frame, at: needle) {
-                shelfFlight = ShelfFlight(frame: frame, interval: interval, view: viewInterval(currentViewFrame(at: target), at: needle),
-                    visible: visible, needle: needle,
-                    from: fromWindow, to: shelf.windowBounds(visible: visible, interval: interval, needle: needle),
-                    fromNeedle: fromNeedle,
-                    toNeedle: min(1, max(0, CGFloat(needle.timeIntervalSince(interval.start) / max(1, interval.duration)))))
-            }
-        }
+        flightView = FlightView(interval: viewInterval(currentViewFrame(at: target), at: timeAtPosition(target)))
         startLiveScroll(to: target)
         redraw()
     }
@@ -4986,84 +3128,39 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         return HistoryRulerFraming.index(at: time, pointCount: configuration.rulerPointCount, timestampAt: { configuration.timestamp(at: $0) })
     }
 
-    func stepShelf(_ direction: Int) {
-        guard let configuration, configuration.active else { return }
+    // VoiceOver's way through the days, weeks or months the track shows.
+    func step(_ direction: Int) {
+        guard let configuration, configuration.active, canStep(direction) else { return }
         let landmarks = ticks.landmarks ?? configuration.landmarks
         guard let first = landmarks.timestamps.first, let last = landmarks.timestamps.last else { return }
-        let time = HistoryRulerCoarseDrag.time(at: liveScroll?.to ?? position, pointCount: configuration.rulerPointCount,
-            timestampAt: { configuration.timestamp(at: $0) }, liveEdge: Date(), retentionInterval: configuration.retentionInterval)
-        let length = shelf.interval.duration
-        fly(to: min(last, max(first, time.addingTimeInterval(Double(direction) * length))))
+        let time = timeAtPosition(liveScroll?.to ?? position)
+        guard let target = Calendar.current.date(byAdding: viewFrame == .week ? .weekOfYear : viewFrame == .month ? .month
+            : viewFrame == .year ? .year : .day, value: direction, to: time) else { return }
+        fly(to: min(last, max(first, target)))
     }
 
     // A frame that already holds the first or newest fix has no neighbor that way; All has none at all.
-    func canStepShelf(_ direction: Int) -> Bool {
-        guard let configuration, configuration.active, shelfLaidOut, shelfFrame != .all else { return false }
+    func canStep(_ direction: Int) -> Bool {
+        guard let configuration, configuration.active, viewFrame != .all,
+              let interval = viewInterval(viewFrame, at: needleTime) else { return false }
         let landmarks = ticks.landmarks ?? configuration.landmarks
         guard let first = landmarks.timestamps.first, let last = landmarks.timestamps.last else { return false }
-        return direction < 0 ? shelf.interval.start > first : shelf.interval.end <= last
-    }
-
-    // VoiceOver's swipes move the needle by the shelf's own unit: an hour in a day, a day in a week or month.
-    func nudgeShelf(_ direction: Int) {
-        guard let configuration, configuration.active else { return }
-        let landmarks = ticks.landmarks ?? configuration.landmarks
-        guard let first = landmarks.timestamps.first, let last = landmarks.timestamps.last else { return }
-        let unit: TimeInterval
-        switch shelfFrame {
-        case .day: unit = 3_600
-        case .week, .month: unit = 86_400
-        case .year: unit = 30 * 86_400
-        case .all: unit = max(86_400, shelf.interval.duration / 24)
-        }
-        let time = timeAtPosition(liveScroll?.to ?? position)
-        fly(to: min(last, max(first, time.addingTimeInterval(Double(direction) * unit))))
-    }
-
-    func beginShelfScrub(at time: Date) {
-        guard !held, configuration?.active == true, !dragging else { return }
-        interruptLiveScroll()
-        finishScale()
-        if decelerating { cancelMotion() }
-        shelfScrubbing = true
-        scrubShelfFrame = shelfLaidOut ? shelfFrame : nil
-        lastShelfTick = nil
-        selectionFeedback.prepare()
-        stopSnap.reset()
-        interactionLiveEdge = configuration?.onBegin() ?? Date()
-        velocity = 0
-        scrollView.isScrollEnabled = false
-        scrollView.panGestureRecognizer.isEnabled = false
-        showCoarseBubble()
-        moveShelf(to: time)
-    }
-
-    private func moveShelf(to time: Date) {
-        guard shelfScrubbing, let configuration else { return }
-        setCoarsePosition(Double(configuration.rulerPointCount) - rulerIndex(at: time))
-    }
-
-    // `endCoarseDrag` owns the flags: clearing one first would make its `held` guard skip the release.
-    func endShelfScrub(cancelled: Bool) {
-        guard shelfScrubbing else { return }
-        endCoarseDrag(cancelled: cancelled)
+        return direction < 0 ? interval.start > first : interval.end <= last
     }
 
     private func stopLiveScroll() {
         liveLink?.invalidate()
         liveLink = nil
         liveScroll = nil
-        shelfFlight = nil
-        shelf.presentedWindow = nil
-        shelf.presentedNeedle = nil
+        flightView = nil
     }
 
     // A touch during the flight keeps the ruler where it is, at the scale it shows.
     private func interruptLiveScroll() {
         guard liveScroll != nil else { return }
-        let wasShelfFlight = liveScroll?.to != 0
+        let wasFlight = liveScroll?.to != 0
         stopLiveScroll()
-        if wasShelfFlight, let configuration { appliedRevision = configuration.onMove(position) }
+        if wasFlight, let configuration { appliedRevision = configuration.onMove(position) }
         if let configuration, configuration.step != ticks.scale.pointsPerTick {
             configuration.onScale(ticks.scale.pointsPerTick)
         }
@@ -5073,7 +3170,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         super.layoutSubviews()
         updateGeometry()
         redraw()
-        if held { updateCoarseBubblePosition() }
+        if coarseDragging { updateCoarseBubblePosition() }
 #if targetEnvironment(simulator)
         motionElement.accessibilityFrameInContainerSpace = bounds
 #endif
@@ -5082,32 +3179,17 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil { cancelMotion() }
-        else if held { showCoarseBubble() }
+        else if coarseDragging { showCoarseBubble() }
     }
 
     private func updateGeometry(at anchoredPosition: Double? = nil) {
         let anchor = anchoredPosition ?? position
-        let chrome = configuration?.showsCrumbs == true && configuration?.chromeShown == true
-        let frameHeight: CGFloat = chrome ? 44 : 0
-        let shelfHeight: CGFloat = chrome && configuration?.shelfShown == true
-            ? HistoryShelfView.height + HistoryShelfView.gap : 0
-        // Folded away, the crumbs and shelf keep their places above the ruler, where they fade.
-        let shelfWanted = configuration?.showsCrumbs == true && configuration?.shelfShown == true
-        let crumbTop: CGFloat = chrome || configuration?.showsCrumbs != true ? 0 : -(44 + (shelfWanted ? HistoryShelfView.travel : 0))
-        let rulerBounds = CGRect(x: 0, y: frameHeight + shelfHeight, width: bounds.width,
-                                 height: max(0, bounds.height - frameHeight - shelfHeight))
+        let rulerBounds = bounds
         let contentSize = CGSize(width: bounds.width + maximumOffset, height: rulerBounds.height)
         guard anchoredPosition != nil || laidOutRuler != rulerBounds || scrollView.contentSize != contentSize else { return }
-        // Rows arriving above a ruler in motion move it within this view and nothing else: resetting its offset
-        // there would end the drag's momentum.
+        // A resize that keeps the width leaves a moving track's offset alone: resetting it would end the momentum.
         let widthKept = laidOutRuler.width == rulerBounds.width && scrollView.contentSize.width == contentSize.width
         suppressScroll = true
-        // A fold in progress holds transforms on these views, so they are placed by center and size.
-        place(crumbScroll, CGRect(x: 0, y: crumbTop, width: bounds.width, height: configuration?.showsCrumbs == true ? 44 : 0))
-        layoutCrumbs()
-        place(shelf, CGRect(x: 0, y: crumbTop + 44, width: bounds.width, height: HistoryShelfView.height))
-        if configuration?.showsCrumbs == true, chrome != chromeLaidOut { foldChrome(chrome, shelf: shelfHeight > 0) }
-        else if (shelfHeight > 0) != shelfLaidOut { foldShelf(shelfHeight > 0) }
         place(ticks, rulerBounds)
         place(scrollView, rulerBounds)
         laidOutRuler = rulerBounds
@@ -5134,89 +3216,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         if view.center != center { view.center = center }
     }
 
-    // The layout changes at once; the picture follows the drawer. For this one resize the drawer rides its
-    // content on its bottom edge (`anchorResizeToBottom`), so the ruler and every row below it hold still on
-    // screen, and it reports each frame's offset so the crumbs, which belong to the drawer's top, stay with
-    // it. The shelf fades in or out of the gap that opens between them.
-    private func foldShelf(_ shown: Bool) {
-        shelfLaidOut = shown
-        foldRevision &+= 1
-        let revision = foldRevision
-        shelf.layer.removeAllAnimations()
-        guard let configuration, configuration.active, !configuration.reduceMotion, window != nil else {
-            rideDrawerTop(0)
-            shelf.alpha = 1
-            shelf.isHidden = !shown
-            if shown { shelf.finishTransition() }
-            return
-        }
-        if shown {
-            shelf.finishTransition()
-            if shelf.isHidden { shelf.alpha = 0 }
-            shelf.isHidden = false
-        }
-        rideDrawerTop(0)
-        drawer?.anchorResizeToBottom(
-            travel: shown ? HistoryShelfView.travel : -HistoryShelfView.travel) { [weak self] offset in
-            guard let self, self.foldRevision == revision else { return }
-            self.rideDrawerTop(offset)
-        }
-        UIView.animate(withDuration: shown ? 0.22 : 0.12, delay: shown ? 0.06 : 0,
-                       options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]) { [self] in
-            shelf.alpha = shown ? 1 : 0
-        } completion: { [weak self] _ in
-            guard let self, !self.shelfLaidOut else { return }
-            self.shelf.isHidden = true
-        }
-    }
-
-    // Leaving Live brings the crumbs and shelf in above the ruler and returning folds them away. The drawer
-    // rides its bottom edge as for the shelf, but both rows keep their places above the ruler and only fade,
-    // so the glass grows up behind them.
-    private func foldChrome(_ shown: Bool, shelf shelfShown: Bool) {
-        let travel = 44 + ((shown ? shelfShown : shelfLaidOut) ? HistoryShelfView.travel : 0)
-        chromeLaidOut = shown
-        shelfLaidOut = shelfShown
-        foldRevision &+= 1
-        shelf.layer.removeAllAnimations()
-        crumbScroll.layer.removeAllAnimations()
-        rideDrawerTop(0)
-        shelf.transform = .identity
-        if shown, shelfShown { shelf.finishTransition() }
-        guard let configuration, configuration.active, !configuration.reduceMotion, window != nil else {
-            crumbScroll.alpha = 1; crumbScroll.isHidden = !shown
-            shelf.alpha = 1; shelf.isHidden = !shelfShown
-            return
-        }
-        if shown {
-            if crumbScroll.isHidden { crumbScroll.alpha = 0 }
-            crumbScroll.isHidden = false
-            if shelfShown {
-                if shelf.isHidden { shelf.alpha = 0 }
-                shelf.isHidden = false
-            }
-        }
-        drawer?.anchorResizeToBottom(travel: shown ? CGFloat(travel) : -CGFloat(travel)) { _ in }
-        // The glass reaches the rows' places first; fading sooner drew them over the grabber.
-        UIView.animate(withDuration: shown ? 0.2 : 0.12, delay: shown ? 0.14 : 0,
-                       options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]) { [self] in
-            crumbScroll.alpha = shown ? 1 : 0
-            shelf.alpha = shelfShown ? 1 : 0
-        } completion: { [weak self] _ in
-            guard let self else { return }
-            if !self.chromeLaidOut { self.crumbScroll.isHidden = true }
-            if !self.shelfLaidOut { self.shelf.isHidden = true }
-        }
-    }
-
-    // The drawer has moved its content by `offset`; the crumbs give it back, and so does a shelf on its way out.
-    private func rideDrawerTop(_ offset: CGFloat) {
-        foldOffset = offset
-        let transform = offset == 0 ? CGAffineTransform.identity : CGAffineTransform(translationX: 0, y: -offset)
-        crumbScroll.transform = transform
-        shelf.transform = shelfLaidOut ? .identity : transform
-    }
-
     func cancelMotion(notifying: Bool = true) {
         if pinching && pendingScaleCommit == nil {
             pendingScaleCommit = coarseDetents.index(nearest: ticks.scale.pointsPerTick)
@@ -5228,7 +3227,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         stopLiveScroll()
         coarseDragging = false
         pinching = false
-        shelfScrubbing = false
         stopSnap.reset()
         dragging = false
         decelerating = false
@@ -5267,6 +3265,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         dragging = true
         decelerating = false
         coastsToLive = false
+        ticks.finishArrival()
         velocity = 0
         lastMotionTime = ProcessInfo.processInfo.systemUptime
         lastMotionPosition = motionPosition
@@ -5294,7 +3293,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         redraw()
         let bounded = scrolledPosition
         if let configuration { appliedRevision = configuration.onMove(bounded) }
-        openChrome(at: bounded)
         feedback(at: bounded, time: now)
         recordMotion()
     }
@@ -5336,18 +3334,18 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         velocity = 0
         configuration?.onEnd(bounded)
         recordMotion(force: true)
-        evaluateShelf()
     }
 
     private func redraw() {
         ticks.position = position
         ticks.snappedStop = stopSnap.boundary?.stop.id
+        ticks.needleTime = needleTime
         updateLevel()
         ticks.setNeedsDisplay()
         updateAccessibility()
         if scaleEase == nil { viewFrame = currentViewFrame() }
-        updateShelf()
-        updateCrumbs()
+        updateViewInterval()
+        updateStatus()
     }
 
     private var historySpan: TimeInterval { (ticks.landmarks ?? configuration?.landmarks)?.historySpan ?? 0 }
@@ -5360,7 +3358,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
 
     private func updateLevel() {
         ticks.drawTime = CACurrentMediaTime()
-        guard configuration?.showsCrumbs == true else { return }
+        guard configuration?.showsTimeline == true else { return }
         let pixels = HistoryRulerLevels.pixelsPerDay(secondsPerBar: secondsPerBar, spacing: ticks.scale.spacing)
         let value = HistoryRulerLevels.continuousLevel(pixelsPerDay: pixels, width: bounds.width, span: historySpan)
         ticks.levels.update(continuousLevel: value, now: ticks.drawTime, reduceMotion: configuration?.reduceMotion ?? false)
@@ -5395,15 +3393,19 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     private func visibleTimeRange(at position: Double, inset: CGFloat = 0) -> ClosedRange<Date>? {
         guard let configuration, configuration.rulerPointCount > 0 else { return nil }
         let count = Double(configuration.rulerPointCount)
-        func time(atX x: CGFloat) -> Date {
-            let coordinate = ticks.mapping.coordinate(at: count - position) + Double((x - bounds.width / 2) / ticks.scale.spacing) * ticks.scale.pointsPerTick
-            // The newest fix bounds the visible span; Live itself is the clock, not history.
-            let index = min(count - 1, ticks.mapping.index(at: min(count, max(0, coordinate))))
-            return HistoryRulerCoarseDrag.time(at: count - index, pointCount: configuration.rulerPointCount,
-                timestampAt: { configuration.timestamp(at: $0) }, liveEdge: interactionLiveEdge, retentionInterval: configuration.retentionInterval)
-        }
-        let a = time(atX: bounds.width * inset), b = time(atX: bounds.width * (1 - inset))
+        let a = time(at: bounds.width * inset, position: position, count: count)
+        let b = time(at: bounds.width * (1 - inset), position: position, count: count)
         return min(a, b)...max(a, b)
+    }
+
+    private func time(at x: CGFloat, position: Double, count: Double) -> Date {
+        guard let configuration else { return Date() }
+        let coordinate = ticks.mapping.coordinate(at: count - position)
+            + Double((x - bounds.width / 2) / ticks.scale.spacing) * ticks.scale.pointsPerTick
+        // The newest fix bounds the visible span; Live itself is the clock, not history.
+        let index = min(count - 1, ticks.mapping.index(at: min(count, max(0, coordinate))))
+        return HistoryRulerCoarseDrag.time(at: count - index, pointCount: configuration.rulerPointCount,
+            timestampAt: { configuration.timestamp(at: $0) }, liveEdge: interactionLiveEdge, retentionInterval: configuration.retentionInterval)
     }
 
     private var needleTime: Date {
@@ -5417,260 +3419,101 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
             retentionInterval: configuration.retentionInterval)
     }
 
-    // A scrub keeps the frame it began in: the stretch varies along the blended axis, and the shelf must not
-    // reframe under a finger.
-    private func currentShelfFrame(at position: Double? = nil) -> HistoryRulerFrame {
-        if let heldShelfFrame { return heldShelfFrame }
-        if let scrubShelfFrame { return scrubShelfFrame }
-        // An eased scale passes every frame between its ends in a fifth of a second; the shelf changes once, on landing.
-        if scaleEase != nil, position == nil, shelfLaidOut { return shelfFrame }
-        return HistoryShelfFraming.automaticFrame(visible: framingDuration(at: position) ?? 0, span: historySpan,
-                                                  current: shelfLaidOut ? shelfFrame : nil)
-    }
-
     private func currentViewFrame(at position: Double? = nil) -> HistoryRulerFrame {
-        HistoryShelfFraming.viewFrame(visible: framingDuration(at: position) ?? 0, span: historySpan, current: viewFrame)
+        HistoryViewFraming.frame(visible: framingDuration(at: position) ?? 0, span: historySpan, current: viewFrame)
     }
 
     private func viewInterval(_ frame: HistoryRulerFrame, at time: Date) -> DateInterval? {
         frame.interval(containing: time, calendar: Calendar.current)
     }
 
-    private func shelfInterval(_ frame: HistoryRulerFrame, at time: Date) -> DateInterval? {
-        let landmarks = ticks.landmarks ?? configuration?.landmarks
-        guard let first = landmarks?.timestamps.first, let last = landmarks?.timestamps.last else { return nil }
-        if let rolling = rollingShelf, rolling.frame == frame, rolling.interval.contains(time) { return rolling.interval }
-        return frame.interval(containing: time, calendar: Calendar.current) ?? DateInterval(start: first, end: max(first.addingTimeInterval(1), last))
-    }
-
-    // At Live the frame ends now (`HistoryShelfFraming.rollingInterval`). It stays while the needle remains
-    // inside it, so scrolling back from Live moves the window along one strip, and gives way to the
-    // calendar's frames once the needle leaves it or the frame changes.
-    private func refreshRollingShelf(_ frame: HistoryRulerFrame) {
-        // Its end rounds up to a boundary, which must not pass under a finger.
-        guard !held else { return }
-        if position <= 0, liveScroll == nil, heldShelfFrame == nil {
-            rollingShelf = HistoryShelfFraming.rollingInterval(frame, now: Date(), calendar: Calendar.current).map { (frame, $0) }
-        } else if let rolling = rollingShelf, rolling.frame != frame || !rolling.interval.contains(needleTime) {
-            rollingShelf = nil
-        }
-    }
-
-    private func shelfWanted() -> Bool {
-        guard let configuration, configuration.showsCrumbs, ticks.levels.current != nil else { return false }
-        return HistoryShelfFraming.wanted(span: historySpan, pointCount: configuration.rulerPointCount)
-    }
-
-    private var drawer: MapControlPanelController? {
-        var parent: UIResponder? = next
-        while let responder = parent, !(responder is MapControlPanelController) { parent = responder.next }
-        return parent as? MapControlPanelController
-    }
-
-    // Leaving Live brings the crumbs and shelf in at once, under the finger: the drawer grows up from its bottom
-    // edge, so the ruler holds still beneath it. Waiting for the scroll to coast to rest showed them late.
-    private func openChrome(at position: Double) {
-        guard position > 0, let configuration, configuration.showsCrumbs, !configuration.chromeShown,
-              configuration.active, drawer?.anchorsResizeToBottom == true else { return }
-        // The shelf arrives holding what was just lived: its frame ends now, as a shelf at Live's would.
-        if rollingShelf == nil, heldShelfFrame == nil {
-            let frame = currentShelfFrame()
-            rollingShelf = HistoryShelfFraming.rollingInterval(frame, now: Date(), calendar: Calendar.current).map { (frame, $0) }
-        }
-        configuration.onChrome(true)
-    }
-
-    // Every other change of height waits for the gesture, settle or flight to end: the shelf's own fold, and
-    // folding both rows away at Live.
-    private func evaluateShelf() {
-        guard let configuration, configuration.showsCrumbs, !moving, scaleEase == nil, pendingScaleCommit == nil else { return }
-        let wanted = shelfWanted()
-        if wanted != configuration.shelfShown { configuration.onShelf(wanted) }
-        let chrome = position > 0
-        if chrome != configuration.chromeShown { configuration.onChrome(chrome) }
-    }
-
-    private func updateShelf() {
-        guard shelfLaidOut, let configuration, let visible = visibleTimeRange else {
-            reportShelfInterval(nil)
+    // While browsing, the map shows the routes of the frame the track is in, not all of history.
+    private func updateViewInterval() {
+        guard let configuration, configuration.showsTimeline, position > 0, liveScroll?.to != 0,
+              HistoryViewFraming.masksRoutes(span: historySpan, pointCount: configuration.rulerPointCount) else {
+            reportViewInterval(nil)
             return
         }
-        let frame = shelfFlight?.frame ?? currentShelfFrame()
-        if shelfFlight == nil { refreshRollingShelf(frame) }
-        let time = shelfFlight?.needle ?? needleTime
-        guard let interval = shelfFlight?.interval ?? shelfInterval(frame, at: time) else { return }
-        // The map shows the routes of the frame the ruler is in, which a fit makes finer than the shelf's.
-        reportShelfInterval(shelfFlight.map(\.view) ?? viewInterval(viewFrame, at: time))
-        shelfFrame = frame
-        shelf.frame_ = frame
-        shelf.interval = interval
-        shelf.visible = shelfFlight?.visible ?? visible
-        shelf.needle = time
-        if let flight = shelfFlight {
-            func blend(_ from: CGFloat, _ to: CGFloat) -> CGFloat { from + (to - from) * flight.progress }
-            shelf.presentedWindow = blend(flight.from.lowerBound, flight.to.lowerBound)...blend(flight.from.upperBound, flight.to.upperBound)
-            shelf.presentedNeedle = blend(flight.fromNeedle, flight.toNeedle)
-        }
-        shelf.landmarks = ticks.landmarks ?? configuration.landmarks
-        shelf.reduceMotion = configuration.reduceMotion
-        shelf.windowRidesTransition = shelfFlight == nil
-        shelf.canStepBack = canStepShelf(-1)
-        shelf.canStepForward = canStepShelf(1)
-        shelf.update()
+        reportViewInterval(flightView.map(\.interval) ?? viewInterval(viewFrame, at: needleTime))
     }
 
-    private func reportShelfInterval(_ interval: DateInterval?) {
-        guard !hasReportedShelfInterval || interval != reportedShelfInterval else { return }
-        hasReportedShelfInterval = true
-        reportedShelfInterval = interval
-        shelfIntervalRevision &+= 1
-        let revision = shelfIntervalRevision
+    private func reportViewInterval(_ interval: DateInterval?) {
+        guard !hasReportedViewInterval || interval != reportedViewInterval else { return }
+        hasReportedViewInterval = true
+        reportedViewInterval = interval
+        viewIntervalRevision &+= 1
+        let revision = viewIntervalRevision
         // Layout may be running inside SwiftUI's update; coalesce before publishing back to the model.
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.shelfIntervalRevision == revision else { return }
-            self.configuration?.onShelfInterval(interval)
+            guard let self, self.viewIntervalRevision == revision else { return }
+            self.configuration?.onViewInterval(interval)
         }
     }
 
-    private func configureCrumbs() {
-        guard let configuration else { return }
-        if !configuration.showsCrumbs { crumbScroll.isHidden = true }
-        else if chromeLaidOut, crumbScroll.alpha == 1 { crumbScroll.isHidden = false }
-        updateCrumbs()
-        updateStretchAccessibility()
-    }
-
-    private func crumbButton(_ title: String, accessibility: String, selected: Bool, enabled: Bool, frame: HistoryRulerFrame) -> UIButton {
-        var style = UIButton.Configuration.plain()
-        style.title = title
-        // A breadcrumb trail: plain levels, with the frame in use on a pill. The pill is 28 points tall
-        // inside a 44-point target.
-        style.baseForegroundColor = selected ? .label : .secondaryLabel
-        style.background.backgroundColor = selected ? .tertiarySystemFill : .clear
-        style.cornerStyle = .capsule
-        style.background.backgroundInsets = NSDirectionalEdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0)
-        let side: CGFloat = selected ? 10 : 8
-        style.contentInsets = NSDirectionalEdgeInsets(top: 14, leading: side, bottom: 14, trailing: side)
-        style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
-            var attributes = attributes
-            attributes.font = UIFontMetrics(forTextStyle: .caption1)
-                .scaledFont(for: UIFont.systemFont(ofSize: 12, weight: selected ? .semibold : .medium))
-            return attributes
-        }
-        style.titleLineBreakMode = .byClipping
-        let button = UIButton(configuration: style)
-        button.titleLabel?.numberOfLines = 1
-        button.setContentCompressionResistancePriority(.required, for: .horizontal)
-        button.accessibilityLabel = accessibility
-        button.accessibilityHint = "Fits this stretch on the ruler and map."
-        button.isSelected = selected
-        if selected { button.accessibilityTraits.insert(.selected) }
-        button.isEnabled = enabled
-        button.addAction(UIAction { [weak self] _ in _ = self?.fitFrame(frame) }, for: .touchUpInside)
-        return button
-    }
-
-    private func layoutCrumbs() {
-        let natural = frameStrip.systemLayoutSizeFitting(UIView.layoutFittingCompressedSize)
-        let width = max(bounds.width, natural.width)
-        frameStrip.frame = CGRect(x: 0, y: 0, width: width, height: 44)
-        crumbScroll.contentSize = CGSize(width: width, height: 44)
-    }
-
-    // Rebuilt only when a level, day, shelf frame or history changes, never per frame.
-    private func updateCrumbs() {
-        guard let configuration, configuration.showsCrumbs else { return }
+    // The rows around the track hear only what changed: crossing into a stay or a day, never a frame of motion.
+    private func updateStatus() {
+        guard let configuration, configuration.showsTimeline else { return }
         let landmarks = ticks.landmarks ?? configuration.landmarks
-        let empty = configuration.rulerPointCount == 0
-        let time = needleTime
-        let level = ticks.levels.current ?? .points
-        let calendar = Calendar.current, locale = Locale.current, today = Date()
-        let key = CrumbKey(day: calendar.startOfDay(for: time), today: calendar.startOfDay(for: today),
-            span: landmarks.historySpan, level: level, shelf: viewFrame, empty: empty,
-            active: configuration.active, calendar: calendar, locale: locale,
-            textSize: traitCollection.preferredContentSizeCategory)
-        guard key != crumbKey else { return }
-        crumbKey = key
-        let items: [HistoryRulerCrumb] = empty ? [.init(frame: .day, title: "Today", accessibility: "Today")]
-            : HistoryRulerCrumbs.items(at: time, span: landmarks.historySpan, level: level, today: today,
-                                       calendar: calendar, locale: locale)
-        crumbs = items
-        // The pill marks the frame the ruler is in. Crumbs run coarse to fine, so where that frame has no
-        // crumb of its own the nearest coarser one stands for it, and All when there is none.
-        let frames = HistoryRulerFrame.allCases
-        let pill = viewFrame == .all ? nil : items.lastIndex {
-            (frames.firstIndex(of: $0.frame) ?? 0) >= (frames.firstIndex(of: viewFrame) ?? 0)
+        let calendar = Calendar.current, locale = Locale.current, now = Date(), time = needleTime
+        let reader = HistoryTimelineReader(landmarks: landmarks, trips: configuration.trips, metric: configuration.metric,
+                                           recording: configuration.recording, calendar: calendar, locale: locale)
+        let subject = reader.subject(level: ticks.levels.current ?? .points, index: Double(ticks.tickCount) - position, time: time,
+                                     live: position <= 0, pointCount: configuration.rulerPointCount)
+        let key = StatusKey(frame: viewFrame, day: calendar.startOfDay(for: time), today: calendar.startOfDay(for: now), subject: subject,
+                            landmarks: ObjectIdentifier(landmarks), trips: configuration.trips, metric: configuration.metric,
+                            calendar: calendar, locale: locale)
+        guard key != statusKey else { return }
+        statusKey = key
+        let next = HistoryTimelineStatus(frame: viewFrame, title: reader.title(frame: viewFrame, time: time, now: now),
+                                         caption: subject.map(reader.caption))
+        updateScaleActions()
+        guard next != status else { return }
+        status = next
+        statusRevision &+= 1
+        let revision = statusRevision
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.statusRevision == revision else { return }
+            self.configuration?.onStatus(next)
         }
-        for view in frameStrip.arrangedSubviews { frameStrip.removeArrangedSubview(view); view.removeFromSuperview() }
-        crumbButtons.removeAll(keepingCapacity: true)
-        for (index, item) in items.enumerated() {
-            if index > 0 {
-                let separator = UIImageView(image: UIImage(systemName: "chevron.right",
-                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 8, weight: .bold)))
-                separator.tintColor = .tertiaryLabel
-                separator.contentMode = .center
-                separator.setContentHuggingPriority(.required, for: .horizontal)
-                separator.setContentCompressionResistancePriority(.required, for: .horizontal)
-                separator.isAccessibilityElement = false
-                frameStrip.addArrangedSubview(separator)
-            }
-            let selected = index == pill
-            let button = crumbButton(item.title, accessibility: item.accessibility, selected: selected,
-                                     enabled: configuration.active && !empty, frame: item.frame)
-            frameStrip.addArrangedSubview(button)
-            crumbButtons.append(button)
-        }
-        let spacer = UIView()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        frameStrip.addArrangedSubview(spacer)
-        if !empty {
-            let all = crumbButton("All", accessibility: "Fit all history", selected: pill == nil,
-                                  enabled: configuration.active, frame: .all)
-            frameStrip.addArrangedSubview(all)
-            crumbButtons.append(all)
-        }
-        scrollView.accessibilityCustomActions = [
+    }
+
+    private func updateScaleActions() {
+        var actions = [
             UIAccessibilityCustomAction(name: "Finer Scale", target: self, selector: #selector(finerScale)),
             UIAccessibilityCustomAction(name: "Coarser Scale", target: self, selector: #selector(coarserScale))
-        ] + items.map { item in
-            UIAccessibilityCustomAction(name: item.accessibility) { [weak self] _ in self?.fitFrame(item.frame) ?? false }
-        } + (empty ? [] : [UIAccessibilityCustomAction(name: "Fit all history") { [weak self] _ in self?.fitFrame(.all) ?? false }])
-        updateStretchAccessibility()
+        ]
+        if viewFrame != .all, configuration?.rulerPointCount ?? 0 > 0 {
+            let name = viewFrame.rawValue.lowercased()
+            actions += [("Previous \(name)", -1), ("Next \(name)", 1)].map { title, direction in
+                UIAccessibilityCustomAction(name: title) { [weak self] _ in
+                    guard let self, self.canStep(direction) else { return false }
+                    self.step(direction)
+                    return true
+                }
+            }
+        }
+        scrollView.accessibilityCustomActions = actions
     }
 
-#if !WHEREWOLF_APP_STORE
-    // Render fixtures hold the shelf at one frame without fitting the ruler to it.
-    func holdShelfFrame(_ frame: HistoryRulerFrame?) {
-        heldShelfFrame = frame
-        redraw()
-    }
-#endif
-
-    var crumbTitles: [String] { crumbs.map(\.title) + (crumbButtons.count > crumbs.count ? ["All"] : []) }
-    var selectedCrumbTitle: String? { crumbButtons.first { $0.isSelected }?.configuration?.title }
-    var shelfVisible: Bool { shelfLaidOut }
-    var chromeVisible: Bool { chromeLaidOut }
-    var isFolding: Bool { foldOffset != 0 }
-    var shelfFrameShown: HistoryRulerFrame { shelfFrame }
     var viewFrameShown: HistoryRulerFrame { viewFrame }
-    var shelfWantedNow: Bool { shelfWanted() }
     var isHeld: Bool { held }
     var acceptsScrolls: Bool { scrollView.isScrollEnabled && scrollView.panGestureRecognizer.isEnabled }
     var bubbleShown: Bool { coarseBubbleVisible }
 
-    @discardableResult
-    func fitFrame(_ frame: HistoryRulerFrame) -> Bool {
-        // Freeze at the displayed needle before calculating its calendar frame, including during a coast.
-        cancelMotion()
-        guard let configuration, configuration.active,
-              let stretch = configuration.landmarks.stretch(frame: frame, at: Double(ticks.tickCount) - position) else { return false }
-        (configuration.onCrumb ?? configuration.onFit)(stretch)
-        return true
-    }
-
     @objc private func labelTapped(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }
-        _ = fitLabel(at: gesture.location(in: ticks))
+        let point = gesture.location(in: ticks)
+        if !fitLabel(at: point) { flyToOpenTrack(at: point) }
+    }
+
+    // Past the newest fix there is nothing to go to.
+    func flyToOpenTrack(at point: CGPoint) {
+        guard let configuration, configuration.active, configuration.showsTimeline, configuration.rulerPointCount > 1,
+              ticks.laneFrame.insetBy(dx: 0, dy: -4).contains(point) else { return }
+        let count = Double(configuration.rulerPointCount)
+        let time = time(at: point.x, position: position, count: count)
+        guard let first = ticks.landmarks?.timestamps.first, let last = ticks.landmarks?.timestamps.last, time > first, time < last else { return }
+        fly(to: time)
     }
 
     @discardableResult
@@ -5703,9 +3546,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
             }
             return element
         }
-        var elements: [Any] = chromeLaidOut ? crumbButtons : []
-        if shelfLaidOut { elements.append(shelf) }
-        elements.append(scrollView)
+        var elements: [Any] = [scrollView]
 #if targetEnvironment(simulator)
         elements.append(motionElement)
 #endif
@@ -5722,7 +3563,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         scaleTo = scale
         guard animated, ticks.scale != scale, window != nil else {
             finishScale()
-            evaluateShelf()
             return
         }
         scaleEase = .init(from: ticks.scale.pointsPerTick, to: scale.pointsPerTick,
@@ -5739,7 +3579,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     func advanceScale(at time: Double) {
         guard let ease = scaleEase else { return }
         applyScale(ease.value(at: time))
-        if ease.progress(at: time) == 1 { finishScale(); evaluateShelf() }
+        if ease.progress(at: time) == 1 { finishScale() }
     }
 
     private func applyScale(_ value: Double) {
@@ -5787,11 +3627,11 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     // UIView's own method and the delegate's share this selector; both reach here for the ruler's recognizers.
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === pinch {
-            return configuration?.active == true && !coarseDragging && !shelfScrubbing && !coarseGestureCancelled
+            return configuration?.active == true && !coarseDragging && !coarseGestureCancelled
                 && pinch.location(in: self).y >= scrollView.frame.minY
         }
         if gestureRecognizer === coarsePress {
-            return configuration?.active == true && !pinching && !dragging && !shelfScrubbing && coarsePress.numberOfTouches == 1
+            return configuration?.active == true && !pinching && !dragging && coarsePress.numberOfTouches == 1
                 && coarsePress.location(in: self).y >= scrollView.frame.minY
         }
         if gestureRecognizer === labelTap { return configuration?.active == true && !held }
@@ -5866,14 +3706,12 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         coarsePress.isEnabled = false
         publishHoldScale()
         if !continuing { applyScale(value) }
-        showCoarseBubble()
     }
 
     func updatePinch(scale: Double) {
         guard pinching else { return }
         applyScale(HistoryRulerCoarseDrag.continuous(start: pinchStartStep, pinchScale: scale,
                                                     coarsest: coarseDetents.steps[0]))
-        updateCoarseBubble()
     }
 
     func endPinch(scale: Double, velocity: Double = 0, cancelled: Bool = false) {
@@ -5967,19 +3805,17 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         redraw()
         let now = ProcessInfo.processInfo.systemUptime
         if let configuration { appliedRevision = configuration.onMove(bounded) }
-        openChrome(at: bounded)
         updateCoarseBubble()
-        if shelfScrubbing { shelfFeedback(time: now) } else { feedback(at: bounded, time: now) }
+        feedback(at: bounded, time: now)
         recordMotion()
     }
 
     private func endCoarseDrag(cancelled: Bool = false) {
         guard held else { return }
         let bounded = min(Double(ticks.tickCount), max(0, position))
-        let wasScrubbing = coarseDragging || shelfScrubbing
+        let wasScrubbing = coarseDragging
         coarseDragging = false
         pinching = false
-        shelfScrubbing = false
         stopSnap.reset()
         coarseGestureCancelled = false
         coarsePress.isEnabled = false
@@ -5992,7 +3828,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
         else { configuration?.onEnd(bounded) }
         coarsePress.isEnabled = configuration?.active ?? false
         recordMotion(force: true)
-        if pendingScaleCommit == nil && scaleEase == nil { evaluateShelf() }
     }
 
     private func updateAccessibility() {
@@ -6009,7 +3844,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     }
 
     private func showCoarseBubble() {
-        guard held else { return }
+        guard coarseDragging else { return }
         if let window {
             if coarseBubble.superview !== window {
                 coarseBubble.removeFromSuperview()
@@ -6024,19 +3859,17 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     }
 
     private func updateCoarseBubble() {
-        guard held else { return }
+        guard coarseDragging else { return }
         let value = currentValue
         if coarseBubble.valueLabel.text != value { coarseBubble.valueLabel.text = value }
         coarseBubble.setEvent(stopSnap.boundary)
-        let scale = scaleLabel.text
-        if coarseBubble.captionLabel.text != scale { coarseBubble.captionLabel.text = scale }
         coarseBubble.isHidden = false
         updateAccessibility()
         updateCoarseBubblePosition()
     }
 
     private func updateCoarseBubblePosition() {
-        guard held, let host = coarseBubble.superview else { return }
+        guard coarseDragging, let host = coarseBubble.superview else { return }
         var anchor = convert(CGPoint(x: bounds.midX, y: bounds.minY), to: host)
         if drawerSheet?.window !== window { drawerSheet = nil }
         if drawerSheet == nil { drawerSheet = findDrawer(in: host) }
@@ -6068,18 +3901,6 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     private func removeCoarseBubble() {
         coarseBubble.removeFromSuperview()
         coarseBubble.isHidden = true
-    }
-
-    // A shelf scrub crosses thousands of points, so it ticks at the shelf's own marks instead of each bar.
-    private func shelfFeedback(time: Double) {
-        let marks = shelf.tickTimes, needle = shelf.needle
-        let index = HistoryLandmarks.lowerBound(marks.count) { marks[$0] > needle }
-        defer { lastShelfTick = index }
-        guard let last = lastShelfTick, last != index, time - lastFeedbackTime >= 0.06 else { return }
-        shelfTickFeedbacks += 1
-        selectionFeedback.selectionChanged()
-        selectionFeedback.prepare()
-        lastFeedbackTime = time
     }
 
     private func boundary(at position: Double) -> Int? {
@@ -6129,7 +3950,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
             "bubbleTime": coarseBubbleVisible ? (coarseBubble.valueLabel.text ?? "") : "",
             "pointsPerTick": ticks.scale.pointsPerTick, "tickSpacing": ticks.scale.spacing,
             "level": coarseLevel,
-            "bubbleScale": coarseBubbleVisible ? (coarseBubble.captionLabel.text ?? "") : "",
+            "frame": viewFrame.rawValue,
             "maximum": Double(maximumOffset), "decelerationRate": scrollView.decelerationRate.rawValue,
             "sampleColumns": ["uptime", "position", "velocity", "dragging", "decelerating"],
             "samples": motionSamples

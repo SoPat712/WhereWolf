@@ -112,8 +112,6 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     // A resize of the open drawer for its own content lands without overshoot, a little faster: only opening
     // and closing it bounces. A content resize that bounced made the whole sheet seem to jump.
     static let contentFrequency: CGFloat = 28
-    private var bottomAnchor: (shifted: (CGFloat) -> Void, revision: Int)?
-    private var bottomAnchorRevision = 0
     private struct Settle {
         let start: CFTimeInterval
         let height: CGFloat
@@ -311,8 +309,7 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         guard barGeometry == nil else { return }
         guard !isViewLoaded || !view.isHidden else { return }
         if interacting {
-            // A resize riding the drawer's bottom edge holds the content still, so it runs on under a finger.
-            if bottomAnchor == nil { _ = freezePresentationGeometry() }
+            _ = freezePresentationGeometry()
             return
         }
         guard !isDragging, spring == nil, view.bounds.width > 0 else {
@@ -559,14 +556,14 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
 
     private func scheduleMeasurement() {
         measurementNeeded = true
-        guard barGeometry == nil, !measurementScheduled, !isDragging, !contentInteracting || bottomAnchor != nil,
+        guard barGeometry == nil, !measurementScheduled, !isDragging, !contentInteracting,
               viewIfLoaded?.isHidden != true else { return }
         measurementScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             measurementScheduled = false
             guard !view.isHidden, barGeometry == nil else { return }
-            if !isDragging, !contentInteracting || bottomAnchor != nil, measuredWidth > 0 {
+            if !isDragging, !contentInteracting, measuredWidth > 0 {
                 updateMeasuredHeights()
                 let values = detents()
                 let target = position == .expanded ? values.expanded : values.collapsed
@@ -713,7 +710,6 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         let values = detents()
         switch gesture.state {
         case .began:
-            releaseBottomAnchor()
             isDragging = true
             let displayed = freezePresentationGeometry()
             dragOriginHeight = displayed
@@ -1046,7 +1042,6 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
                         target: target, frequency: frequency,
                         damping: reduceMotion || resizesContent ? 1 : Self.settleDamping,
                         resizesContent: resizesContent)
-        if !resizesContent { releaseBottomAnchor() }
         UIView.performWithoutAnimation {
             updatePanelMetrics(preservePresentedHeight: true)
             view.layoutIfNeeded()
@@ -1056,50 +1051,6 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
 #endif
         startTrackingTop()
     }
-
-    // Content normally hangs from the drawer's top, which suits rows added at its bottom. Content that grows
-    // or shrinks above rows that should hold still (the ruler's shelf) asks for the next resize to ride the
-    // drawer's bottom instead: the host is offset by the height still to travel, and `shifted` hears each
-    // frame's offset so the rows above the change can stay with the top. `travel` is the change in height.
-    @discardableResult
-    func anchorResizeToBottom(travel: CGFloat, shifted: @escaping (CGFloat) -> Void) -> Bool {
-        // A resize still on its way has travel left; the new one starts from there, as its spring will.
-        let remaining = bottomAnchor == nil ? 0 : bottomAnchorOffset
-        releaseBottomAnchor()
-        guard anchorsResizeToBottom else { return false }
-        bottomAnchorRevision &+= 1
-        let revision = bottomAnchorRevision
-        bottomAnchor = (shifted, revision)
-        applyBottomAnchor(remaining - travel)
-        // The new height was measured before this call, while a ruler in use still held measurements back.
-        if contentInteracting, measurementNeeded { scheduleMeasurement() }
-        // Without a resize to follow, the content returns to the top.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, self.bottomAnchor?.revision == revision, self.spring?.resizesContent != true else { return }
-            self.releaseBottomAnchor()
-        }
-        return true
-    }
-
-    // Whether a resize asked for now would hold the content still. One that would not waits for the finger.
-    var anchorsResizeToBottom: Bool {
-        isViewLoaded && position == .expanded && barGeometry == nil && !view.isHidden && !isDragging
-            && !scrollView.isScrollEnabled && !UIAccessibility.isReduceMotionEnabled
-    }
-
-    private func applyBottomAnchor(_ offset: CGFloat) {
-        guard let anchor = bottomAnchor else { return }
-        controlsHost.view.transform = offset == 0 ? .identity : CGAffineTransform(translationX: 0, y: offset)
-        anchor.shifted(offset)
-    }
-
-    func releaseBottomAnchor() {
-        guard bottomAnchor != nil else { return }
-        applyBottomAnchor(0)
-        bottomAnchor = nil
-    }
-
-    var bottomAnchorOffset: CGFloat { controlsHost.view.transform.ty }
 
     private func freezePresentationGeometry() -> CGFloat {
         // Every displayed frame is also the model state, including an interrupted spring.
@@ -1154,14 +1105,12 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         let minimum = spring.resizesContent ? min(values.collapsed, spring.height) : values.collapsed
         let height = min(maximum + overshoot, max(minimum - overshoot, spring.target + displacement))
         applyInteractiveHeight(height, detents: values)
-        if spring.resizesContent { applyBottomAnchor(height - spring.target) }
         guard revision == barTransitionRevision else { return }
 #if targetEnvironment(simulator)
         sampleSettle()
 #endif
         if t * w >= 12, abs(displacement) < 0.1 {
             self.spring = nil
-            releaseBottomAnchor()
             stopTrackingTop()
             if measurementNeeded { scheduleMeasurement() }
             UIView.performWithoutAnimation {

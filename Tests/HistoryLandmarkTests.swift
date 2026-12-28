@@ -3,28 +3,6 @@ import MapKit
 @testable import WhereWolf
 
 final class HistoryLandmarkTests: XCTestCase {
-    func testStopNamesStayReadableOverTheirOwnTint() {
-        func components(_ color: UIColor) -> [CGFloat] {
-            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
-            color.getRed(&red, green: &green, blue: &blue, alpha: nil)
-            return [red, green, blue]
-        }
-        func luminance(_ parts: [CGFloat]) -> CGFloat {
-            let linear = parts.map { $0 <= 0.03928 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-        }
-        // The dark panel at its lightest over a map, washed with the capsule's 22% of the place's color.
-        let panel: [CGFloat] = [0.36, 0.42, 0.50]
-        let dark = UITraitCollection(userInterfaceStyle: .dark), light = UITraitCollection(userInterfaceStyle: .light)
-        for name in ["blue", "green", "orange", "red", "purple", "pink", "teal", "gray"] {
-            let tint = UIColor(WifiPlace.tint(for: name)), ink = WifiPlace.ink(for: name)
-            let fill = zip(panel, components(tint.resolvedColor(with: dark))).map { $0 * 0.78 + $1 * 0.22 }
-            let contrast = (luminance(components(ink.resolvedColor(with: dark))) + 0.05) / (luminance(fill) + 0.05)
-            XCTAssertGreaterThan(contrast, 3, name)
-            XCTAssertEqual(ink.resolvedColor(with: light), tint.resolvedColor(with: light), name)
-        }
-    }
-
     func testBlendWeightUsesTheApprovedLogSmoothstepCurve() {
         for (seconds, expected) in [(0.0, 0.0), (300, 0), (900, 0.09830489329104258),
                                     (3_600, 0.40865833517072364), (21_600, 0.8495588384125756),
@@ -391,7 +369,7 @@ final class HistoryLandmarkTests: XCTestCase {
         XCTAssertEqual(Array(landmarks.visibleGaps(in: 0...6)), landmarks.gaps)
         XCTAssertEqual(Array(landmarks.visibleGaps(in: 7...7)), landmarks.gaps)
         XCTAssertTrue(landmarks.visibleGaps(in: 0...5).isEmpty)
-        XCTAssertLessThan(HistoryRulerLabelLayout.Priority.stop.rawValue, HistoryRulerLabelLayout.Priority.gap.rawValue)
+        XCTAssertLessThan(HistoryRulerLabelLayout.Priority.started.rawValue, HistoryRulerLabelLayout.Priority.gap.rawValue)
         XCTAssertLessThan(HistoryRulerLabelLayout.Priority.gap.rawValue, HistoryRulerLabelLayout.Priority.time.rawValue)
     }
 
@@ -438,34 +416,28 @@ final class HistoryLandmarkTests: XCTestCase {
         XCTAssertEqual(landmarks.stops[0].name, "Dateline")
     }
 
-    func testLabelCollisionsPreferDaysThenStopsThenTimesAndKeepAStopSymbol() {
+    func testLabelCollisionsPreferDaysThenGapsThenTimes() {
         let day = CGRect(x: 40, y: 0, width: 30, height: 12)
-        let symbol = CGRect(x: 10, y: 0, width: 10, height: 12)
         let placements = HistoryRulerLabelLayout.resolve([
             .init(id: 3, priority: .time, frame: CGRect(x: 80, y: 0, width: 25, height: 12)),
-            .init(id: 2, priority: .stop, frame: CGRect(x: 10, y: 0, width: 55, height: 12), symbolFrame: symbol),
             .init(id: 4, priority: .time, frame: CGRect(x: 31, y: 0, width: 7, height: 12)),
-            .init(id: 5, priority: .stop, frame: CGRect(x: 45, y: 0, width: 40, height: 12)),
+            .init(id: 5, priority: .gap, frame: CGRect(x: 45, y: 0, width: 40, height: 12)),
+            .init(id: 2, priority: .gap, frame: CGRect(x: 0, y: 0, width: 30, height: 12)),
             .init(id: 1, priority: .day, frame: day)
         ])
 
         XCTAssertEqual(placements.map(\.id), [1, 2, 3])
-        XCTAssertEqual(placements.map(\.symbolOnly), [false, true, false])
         XCTAssertEqual(placements[0].frame, day)
-        XCTAssertEqual(placements[1].frame, symbol)
     }
 
-    func testEqualPriorityLabelsResolveDeterministicallyAndUseFullLabelsWhenTheyFit() {
+    func testEqualPriorityLabelsResolveDeterministically() {
         let frame = CGRect(x: 10, y: 0, width: 50, height: 12)
         let placements = HistoryRulerLabelLayout.resolve([
-            .init(id: 12, priority: .stop, frame: frame),
-            .init(id: 11, priority: .stop, frame: frame,
-                  symbolFrame: CGRect(x: 10, y: 0, width: 10, height: 12))
+            .init(id: 12, priority: .gap, frame: frame), .init(id: 11, priority: .gap, frame: frame)
         ])
 
         XCTAssertEqual(placements.map(\.id), [11])
         XCTAssertEqual(placements[0].frame, frame)
-        XCTAssertFalse(placements[0].symbolOnly)
     }
 
     @MainActor func testZoomingInOnlyAddsDayNamesAndNeverSwapsThem() {
@@ -978,173 +950,93 @@ final class HistoryRulerMixTests: XCTestCase {
         XCTAssertEqual(reduced.layers(now: 1), [.init(level: .months, alpha: 1, labels: true)])
     }
 
-    func testCrumbsShowOnlyTheLevelsTheHistorySpans() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        let locale = Locale(identifier: "en_US")
-        let today = DateComponents(calendar: calendar, year: 2026, month: 11, day: 12, hour: 14).date!
-        func titles(span: TimeInterval, level: HistoryRulerLevel, at time: Date = Date()) -> [String] {
-            HistoryRulerCrumbs.items(at: time, span: span, level: level, today: today, calendar: calendar, locale: locale).map(\.title)
-        }
-        let noon = DateComponents(calendar: calendar, year: 2026, month: 11, day: 12, hour: 12).date!
-        XCTAssertEqual(titles(span: 5 * 365 * 86_400, level: .points, at: noon), ["2026", "Nov", "Week 3", "Thu 12"])
-        XCTAssertEqual(titles(span: 5 * 365 * 86_400, level: .days, at: noon), ["2026", "Nov", "Week 3"])
-        XCTAssertEqual(titles(span: 5 * 365 * 86_400, level: .months, at: noon), ["2026", "Nov"])
-        XCTAssertEqual(titles(span: 5 * 365 * 86_400, level: .years, at: noon), ["2026"])
-        XCTAssertEqual(titles(span: 7 * 86_400, level: .stops, at: noon), ["Week 3", "Thu 12"])
-        XCTAssertEqual(titles(span: 86_400, level: .stops, at: noon), ["Thu 12"])
-        XCTAssertEqual(titles(span: 3_600, level: .points, at: noon), ["Today"])
-        let april = DateComponents(calendar: calendar, year: 2024, month: 4, day: 4, hour: 12).date!
-        XCTAssertEqual(titles(span: 5 * 365 * 86_400, level: .points, at: april), ["2024", "Apr", "Week 1", "Thu 4"])
-    }
-
-    func testWeekCrumbNumbersTheMonthAndKeepsItsMondayRangeAccessible() {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "America/New_York")!
-        let locale = Locale(identifier: "en_US")
-        for (year, month, day, expected, start, end) in [
-            (2022, 9, 28, "Week 5", "September 26, 2022", "October 2, 2022"),
-            (2022, 10, 1, "Week 1", "September 26, 2022", "October 2, 2022"),
-            (2025, 1, 1, "Week 1", "December 30, 2024", "January 5, 2025"),
-            (2026, 11, 1, "Week 1", "October 26, 2026", "November 1, 2026"),
-            (2026, 11, 2, "Week 2", "November 2, 2026", "November 8, 2026")
-        ] {
-            let date = DateComponents(calendar: calendar, year: year, month: month, day: day, hour: 12).date!
-            let crumb = HistoryRulerCrumbs.items(at: date, span: 400 * 86_400, level: .points,
-                today: date, calendar: calendar, locale: locale).first { $0.frame == .week }
-            XCTAssertEqual(crumb?.title, expected)
-            XCTAssertTrue(crumb?.accessibility.contains("\(start) through \(end)") == true)
-        }
-    }
-
-    func testShelfFrameAndVisibilityRules() {
+    func testFrameButtonsShowOnlyTheFramesTheHistorySpans() {
         let day = 86_400.0
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 6 * 3_600, span: 5 * 365 * day), .day)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 2 * day, span: 5 * 365 * day), .week)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 10 * day, span: 5 * 365 * day), .month)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 100 * day, span: 5 * 365 * day), .year)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 2 * day, span: 6 * day), .all, "No week when the history has none")
-        XCTAssertTrue(HistoryShelfFraming.wanted(span: 7 * day, pointCount: 10))
-        XCTAssertTrue(HistoryShelfFraming.wanted(span: 3 * 3_600, pointCount: 2), "It stays even when the ruler shows all of it")
-        XCTAssertFalse(HistoryShelfFraming.wanted(span: 2 * 3_600, pointCount: 10), "Under three hours the shelf adds nothing")
-        XCTAssertFalse(HistoryShelfFraming.wanted(span: 7 * day, pointCount: 0))
+        XCTAssertEqual(HistoryTimelineFrames.available(span: 5 * 365 * day), [.day, .week, .month, .year, .all])
+        XCTAssertEqual(HistoryTimelineFrames.available(span: 40 * day), [.day, .week, .month, .all])
+        XCTAssertEqual(HistoryTimelineFrames.available(span: 7 * day), [.day, .week, .all])
+        XCTAssertEqual(HistoryTimelineFrames.available(span: day), [.day, .all])
+        XCTAssertEqual(HistoryTimelineFrames.available(span: 3_600), [], "Under a day there is nothing to choose")
+        let short = HistoryTimelineFrames.available(span: 7 * day)
+        XCTAssertEqual(HistoryTimelineFrames.selected(.week, in: short), .week)
+        XCTAssertEqual(HistoryTimelineFrames.selected(.month, in: short), .all, "The nearest coarser button stands for a frame without one")
+        XCTAssertNil(HistoryTimelineFrames.selected(.day, in: []))
+    }
+
+    func testTheDateIsAsWideAsTheFrame() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York")!
+        func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+            DateComponents(calendar: calendar, year: year, month: month, day: day, hour: 12).date!
+        }
+        let reader = HistoryTimelineReader(landmarks: HistoryLandmarks(points: [], timeline: ReplayTimeline(points: []), places: []),
+                                           calendar: calendar, locale: Locale(identifier: "en_US"))
+        let now = date(2026, 11, 12)
+        func title(_ frame: HistoryRulerFrame, _ time: Date) -> String { reader.title(frame: frame, time: time, now: now) }
+        XCTAssertEqual(title(.day, now), "Today")
+        XCTAssertEqual(title(.day, date(2026, 11, 6)), "Fri, Nov 6")
+        XCTAssertEqual(title(.day, date(2024, 4, 4)), "Apr 4, 2024")
+        XCTAssertEqual(title(.week, date(2026, 11, 6)), "November")
+        XCTAssertEqual(title(.month, date(2024, 4, 4)), "Apr 2024")
+        XCTAssertEqual(title(.year, date(2024, 4, 4)), "2024")
+        for (days, expected) in [(0.1, "Today"), (20.0, "November"), (700.0, "2026")] {
+            let points = [now.addingTimeInterval(-days * 86_400), now].enumerated().map {
+                RecordedLocation(id: Int64($0.offset + 1), timestamp: $0.element, latitude: 45, longitude: -122)
+            }
+            let landmarks = HistoryLandmarks(points: points, timeline: ReplayTimeline(points: points), places: [],
+                                             calendar: calendar, locale: Locale(identifier: "en_US"))
+            let reader = HistoryTimelineReader(landmarks: landmarks, calendar: calendar, locale: Locale(identifier: "en_US"))
+            XCTAssertEqual(reader.title(frame: .all, time: now, now: now), expected, "All of \(days) days")
+        }
+    }
+
+    func testRouteMaskRules() {
+        let day = 86_400.0
+        XCTAssertTrue(HistoryViewFraming.masksRoutes(span: 7 * day, pointCount: 10))
+        XCTAssertTrue(HistoryViewFraming.masksRoutes(span: 3 * 3_600, pointCount: 2))
+        XCTAssertFalse(HistoryViewFraming.masksRoutes(span: 2 * 3_600, pointCount: 10), "Under three hours, a day's routes are all of them")
+        XCTAssertFalse(HistoryViewFraming.masksRoutes(span: 7 * day, pointCount: 0))
     }
 
     // A fit leaves its frame over 92% of the ruler, so the middle nine tenths show 90/92 of it.
-    func testAFittedFrameIsTheViewAndSitsInTheNextFrameUpOnTheShelf() {
+    func testAFittedFrameIsTheFrameInView() {
         let day = 86_400.0, span = 5 * 365 * day
-        let fits: [(HistoryRulerFrame, Double, HistoryRulerFrame)] = [
-            (.day, day, .week), (.day, 25 * 3_600, .week), (.week, 7 * day, .month),
-            (.month, 28 * day, .year), (.month, 31 * day, .year), (.year, 366 * day, .all)
+        let fits: [(HistoryRulerFrame, Double)] = [
+            (.day, day), (.day, 25 * 3_600), (.week, 7 * day), (.month, 28 * day), (.month, 31 * day), (.year, 366 * day)
         ]
-        for (frame, length, surroundings) in fits {
-            let shown = length * 0.90 / 0.92
+        for (frame, length) in fits {
             for current in [nil, HistoryRulerFrame.day, .week, .month, .year, .all] {
-                XCTAssertEqual(HistoryShelfFraming.viewFrame(visible: shown, span: span, current: current), frame,
+                XCTAssertEqual(HistoryViewFraming.frame(visible: length * 0.90 / 0.92, span: span, current: current), frame,
                                "\(frame) fitted from \(String(describing: current))")
             }
-            XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: shown, span: span), surroundings, "\(frame)")
         }
-        XCTAssertEqual(HistoryShelfFraming.viewFrame(visible: 20 * 60, span: span), .day, "Deep in a day the view is that day")
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 20 * 60, span: span), .day, "and so is the shelf")
-        XCTAssertEqual(HistoryShelfFraming.viewFrame(visible: 0.9 * day, span: 5 * day), .day)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 0.9 * day, span: 5 * day), .all, "A short history frames a fitted day in all of it")
-        XCTAssertEqual(HistoryShelfFraming.viewFrame(visible: 4 * day, span: 5 * day), .all)
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 20 * 60, span: span), .day, "Deep in a day the view is that day")
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 0.9 * day, span: 5 * day), .day)
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 4 * day, span: 5 * day), .all)
     }
 
-    func testAtLiveTheShelfFrameEndsNowInsteadOfAtTheCalendarsEdge() throws {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))
-        func date(_ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0, year: Int = 2026) -> Date {
-            calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))!
-        }
-        // Twenty past midnight on a Tuesday: the calendar's day and week have barely begun.
-        let now = date(11, 17, 0, 20)
-        let day = try XCTUnwrap(HistoryShelfFraming.rollingInterval(.day, now: now, calendar: calendar))
-        XCTAssertEqual(day.end, date(11, 17, 0, 30))
-        XCTAssertEqual(day.start, date(11, 16, 0, 30))
-        let week = try XCTUnwrap(HistoryShelfFraming.rollingInterval(.week, now: now, calendar: calendar))
-        XCTAssertEqual(week.end, date(11, 17, 6))
-        XCTAssertEqual(week.start, date(11, 10, 6))
-        let month = try XCTUnwrap(HistoryShelfFraming.rollingInterval(.month, now: now, calendar: calendar))
-        XCTAssertEqual(month.end, date(11, 18))
-        XCTAssertEqual(month.start, date(10, 19))
-        let year = try XCTUnwrap(HistoryShelfFraming.rollingInterval(.year, now: now, calendar: calendar))
-        XCTAssertEqual(year.end, date(12, 1))
-        XCTAssertEqual(year.start, date(12, 1, year: 2025))
-        XCTAssertNil(HistoryShelfFraming.rollingInterval(.all, now: now, calendar: calendar))
-        for frame in [HistoryRulerFrame.day, .week, .month, .year] {
-            let interval = try XCTUnwrap(HistoryShelfFraming.rollingInterval(frame, now: now, calendar: calendar))
-            XCTAssertTrue(interval.contains(now), "\(frame)")
-            XCTAssertGreaterThan(now.timeIntervalSince(interval.start) / interval.duration, 0.9, "\(frame) is nearly all behind now")
-        }
-        // On a boundary the frame ends exactly now.
-        XCTAssertEqual(HistoryShelfFraming.rollingInterval(.day, now: date(11, 17, 12), calendar: calendar)?.end, date(11, 17, 12))
-    }
-
-    func testFramesGiveWayToAFinerOneAtOnceButToACoarserOneOnlyPastAMargin() {
+    func testAFrameGivesWayToAFinerOneAtOnceButToACoarserOneOnlyPastAMargin() {
         let day = 86_400.0, span = 5 * 365 * day
-        // 2.2 times the stretch reaches a day at 10.9 hours; a day in use holds until 1.9 times does, at 12.6.
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 12 * 3_600, span: span), .week)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 12 * 3_600, span: span, current: .day), .day)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 13 * 3_600, span: span, current: .day), .week)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 10 * 3_600, span: span, current: .week), .day)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 10 * 3_600, span: span, current: .all), .day)
-        XCTAssertEqual(HistoryShelfFraming.viewFrame(visible: 1.1 * day, span: span), .week)
-        XCTAssertEqual(HistoryShelfFraming.viewFrame(visible: 1.1 * day, span: span, current: .day), .day)
-        XCTAssertEqual(HistoryShelfFraming.viewFrame(visible: 1.3 * day, span: span, current: .day), .week)
-        XCTAssertEqual(HistoryShelfFraming.automaticFrame(visible: 12 * 3_600, span: 5 * day, current: .week), .all,
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 1.1 * day, span: span), .week)
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 1.1 * day, span: span, current: .day), .day)
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 1.3 * day, span: span, current: .day), .week)
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 0.9 * day, span: span, current: .week), .day)
+        XCTAssertEqual(HistoryViewFraming.frame(visible: 2 * day, span: 5 * day, current: .week), .all,
                        "A frame the history no longer spans is not kept")
     }
 
-    func testShelfBandsNeverOverlapAndKeepShortStaysVisible() {
-        typealias Band = HistoryShelfLane.Band
-        func place(_ bands: [Band], hairline: CGFloat = 1.0 / 3) -> [Band] {
-            HistoryShelfLane.placed(bands, minimum: 2, keep: 1, hairline: hairline, within: 0...300, scale: 3)
-        }
-        // A night at home, a sliver of a stop, two unnamed stops back to back, and one crowded out.
-        let placed = place([Band(left: -20, right: 90, color: "blue"), Band(left: 100, right: 100.3, color: "gray"),
-                            Band(left: 100.9, right: 101.2, color: "gray"), Band(left: 120, right: 160, color: "purple"),
-                            Band(left: 160, right: 160.2, color: "orange"), Band(left: 160.1, right: 200, color: "green"),
-                            Band(left: 290, right: 340, color: "blue")])
-        XCTAssertEqual(placed.map(\.color), ["blue", "gray", "purple", "orange", "green", "blue"])
-        XCTAssertEqual(placed[0].left, 0, "Bands stay on the strip")
-        XCTAssertEqual(placed.last?.right, 300)
-        XCTAssertGreaterThanOrEqual(placed[1].right - placed[1].left, 2, "A short stay keeps a visible width")
-        XCTAssertEqual(placed.filter { $0.color == "gray" }.count, 1, "Neighbors of one place under a point apart join")
-        for (earlier, later) in zip(placed, placed.dropFirst()) {
-            XCTAssertGreaterThanOrEqual(later.left - earlier.right, 1.0 / 3 - 0.0001, "A hairline separates places; nothing overlaps")
-        }
-        for band in placed { XCTAssertGreaterThanOrEqual(band.right - band.left, 0.999) }
-        // One place split by a short walk is one band; a stay squeezed under a point by its neighbor is left out.
-        XCTAssertEqual(place([Band(left: 10, right: 40, color: "blue"), Band(left: 40.6, right: 80, color: "blue")]),
-                       [Band(left: 10, right: 80, color: "blue")])
-        XCTAssertEqual(place([Band(left: 10, right: 40, color: "blue"), Band(left: 39.2, right: 40.4, color: "red")]).map(\.color), ["blue"])
-        // A walk too short to draw closes to the hairline; a longer move keeps its gap for the thin line.
-        XCTAssertEqual(place([Band(left: 10, right: 40, color: "blue"), Band(left: 41, right: 80, color: "purple")])[1].left, 40 + 1.0 / 3, accuracy: 0.0001)
-        XCTAssertEqual(place([Band(left: 10, right: 40, color: "blue"), Band(left: 43, right: 80, color: "purple")])[1].left, 43, accuracy: 0.0001)
-        // Two places of one color stay two bands, and bands given newest first are still laid out in time order.
-        let gray = place([Band(left: 40, right: 80, color: "gray", place: "Gym"), Band(left: 10, right: 40, color: "gray", place: "Office")])
-        XCTAssertEqual(gray.map(\.place), ["Office", "Gym"])
-        XCTAssertEqual(gray[1].left - gray[0].right, 1.0 / 3, accuracy: 0.0001)
+    func testBarScaleLeavesOutTheOddFlight() {
+        XCTAssertEqual(HistoryRulerCells.scale([]), 0)
+        XCTAssertEqual(HistoryRulerCells.scale([0, 0]), 0)
+        XCTAssertEqual(HistoryRulerCells.scale([0, 12_000, .infinity]), 12_000)
+        XCTAssertEqual(HistoryRulerCells.scale((1...40).map { Double($0) * 1_000 } + [4_000_000]), 39_000)
+        let week = HistoryRulerCells.scale([25_000, 18_000, 1_200_000, 30_000, 400, 22_000, 27_000])
+        XCTAssertEqual(week, 200_000, "One flight in a week of history is too few bars for a percentile to leave out")
+        XCTAssertGreaterThan(HistoryRulerCells.share(distance: 25_000, farthest: week, floor: 20_000), 0.35)
+        XCTAssertEqual(HistoryRulerCells.share(distance: 1_200_000, farthest: week, floor: 20_000), 1)
     }
 
-    func testCapsulesFallBackToTheirSymbolWhereTheyCollide() {
-        let candidates = [
-            HistoryRulerLabelLayout.Candidate(id: 0, priority: .stop, frame: CGRect(x: 10, y: 0, width: 80, height: 18),
-                                              symbolFrame: CGRect(x: 40, y: 0, width: 22, height: 18), capsule: true),
-            HistoryRulerLabelLayout.Candidate(id: 1, priority: .stop, frame: CGRect(x: 60, y: 0, width: 80, height: 18),
-                                              symbolFrame: CGRect(x: 100, y: 0, width: 22, height: 18), capsule: true),
-            HistoryRulerLabelLayout.Candidate(id: 2, priority: .time, frame: CGRect(x: 95, y: 0, width: 40, height: 16))
-        ]
-        let placements = HistoryRulerLabelLayout.resolve(candidates)
-        XCTAssertEqual(placements.map(\.id), [0, 1])
-        XCTAssertFalse(placements[0].symbolOnly)
-        XCTAssertTrue(placements[1].symbolOnly, "The second capsule keeps its icon")
-        XCTAssertEqual(placements[1].frame, CGRect(x: 100, y: 0, width: 22, height: 18))
-    }
-
-    func testDistanceBarsScaleToTheVisibleMaximumWithAFloor() {
+    func testDistanceBarsScaleWithAFloor() {
         XCTAssertEqual(HistoryRulerCells.share(distance: 40_000, farthest: 40_000, floor: 20_000), 1)
         XCTAssertEqual(HistoryRulerCells.share(distance: 10_000, farthest: 40_000, floor: 20_000), 0.5, accuracy: 1e-9)
         XCTAssertEqual(HistoryRulerCells.share(distance: 5_000, farthest: 5_000, floor: 20_000), 0.5, accuracy: 1e-9, "A short day stays under the floor")
@@ -1177,7 +1069,7 @@ final class HistoryRulerMixTests: XCTestCase {
         let first = try XCTUnwrap(landmarks.dayCells.first)
         XCTAssertEqual(first.distance, 8_000, accuracy: 400)
         XCTAssertEqual(first.night?.name, "Home")
-        XCTAssertEqual(first.visited, ["blue", "purple"])
+        XCTAssertEqual(first.places, ["Home", "Work"])
         XCTAssertFalse(first.hasGap)
         XCTAssertEqual(first.state, .loaded)
         XCTAssertTrue(landmarks.dayCells[1].hasGap, "A half-hour silence on the drive home is a gap")
@@ -1188,6 +1080,27 @@ final class HistoryRulerMixTests: XCTestCase {
         XCTAssertEqual(landmarks.historySpan, points.last!.timestamp.timeIntervalSince(points.first!.timestamp))
         XCTAssertEqual(landmarks.distance(atRulerIndex: Double(points.count - 1)) ?? 0, landmarks.monthCells[0].distance, accuracy: 1e-6)
         XCTAssertTrue(landmarks.homeMoves.isEmpty)
+        // The line below the track, for the same two days.
+        let trip = start.addingTimeInterval(480 * 60)...start.addingTimeInterval(500 * 60)
+        let reader = HistoryTimelineReader(landmarks: landmarks, trips: [trip], calendar: calendar, locale: Locale(identifier: "en_US"))
+        func caption(_ level: HistoryRulerLevel, minute: Double) throws -> HistoryTimelineCaption {
+            let time = start.addingTimeInterval(minute * 60)
+            let subject = reader.subject(level: level, index: landmarks.rulerIndex(at: time), time: time, live: false, pointCount: points.count)
+            return reader.caption(for: try XCTUnwrap(subject))
+        }
+        let night = try caption(.points, minute: 200)
+        XCTAssertEqual([night.title, night.symbol, night.color], ["Home", "house.fill", "blue"])
+        XCTAssertTrue(night.detail.contains(" to "), night.detail)
+        let drive = try caption(.stops, minute: 490)
+        XCTAssertEqual([drive.title, drive.detail], ["Trip", "Home to Work"])
+        XCTAssertEqual(try caption(.stops, minute: 1_030).title, "Moving", "No trip was recorded on the way back")
+        XCTAssertEqual(try caption(.stops, minute: 1_440 + 1_055).title, "No data")
+        XCTAssertEqual(try caption(.days, minute: 200).detail, "1 trip, Home, Work")
+        XCTAssertEqual(try caption(.days, minute: 1_440 + 200).detail, "Home, Work, some time missing")
+        XCTAssertEqual(try caption(.months, minute: 200).detail, "1 trip")
+        XCTAssertEqual(reader.subject(level: .points, index: Double(points.count - 1), time: Date(), live: true, pointCount: points.count),
+                       .stop(landmarks.stops.count - 1, since: false))
+        XCTAssertNil(reader.subject(level: .points, index: 0, time: Date(), live: true, pointCount: 0))
     }
 
     func testServerResolutionFollowsTheRulerLevel() {

@@ -134,7 +134,7 @@ Non-App Store builds open the QR review sheet with `-WhereWolfQRReviewPreview da
 `-WhereWolfQRScanPreview dawarich|setup|url|other` plays the scan with a dark camera stand-in;
 `-WhereWolfQRScanPreviewHold check|badge` holds the artwork.
 These render fixtures use a sample host/account and fake key, with no camera, network probe or settings writes.
-`-WhereWolfHistoryPreview phone|dawarich|busy` uses memory-only invented history (`busy` has short unnamed stops back to back, a trip per drive and a night away) and an offline map; `-WhereWolfHistoryPreviewOpen goto|ruler|month|year|all` opens its calendar or frame, and `photo` pins an invented photo to show the map's photo card; `-WhereWolfHistoryPreviewShelf day|week|month|year|all` holds the shelf at that frame, `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that crumb and `-WhereWolfHistoryPreviewDetails` opens Details, `-WhereWolfHistoryPreviewTracker` shows the Tracker page itself with its tracking buttons in place of the preview's playback row; `-WhereWolfHistoryPreview phone -WhereWolfHistoryPreviewOpen rollup` opens yesterday evening's drive home on the native offline map and taps Live three seconds later, writing the roll up to Live's phases to `tmp/motion-tour.txt`, with no services, requests or persistent writes, outside App Store builds.
+`-WhereWolfHistoryPreview phone|dawarich|busy` uses memory-only invented history (`busy` has short unnamed stops back to back, a trip per drive and a night away) and an offline map; `-WhereWolfHistoryPreviewOpen goto|ruler|month|year|all` opens its calendar or frame, and `photo` pins an invented photo to show the map's photo card; `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that frame button and `-WhereWolfHistoryPreviewDetails` opens Details, `-WhereWolfHistoryPreviewTracker` shows the Tracker page itself with its tracking buttons in place of the preview's playback row; `-WhereWolfHistoryPreview phone -WhereWolfHistoryPreviewOpen rollup` opens yesterday evening's drive home on the native offline map and taps Live three seconds later, writing the roll up to Live's phases to `tmp/motion-tour.txt`, with no services, requests or persistent writes, outside App Store builds.
 
 Tests use an in-memory queue and mocked `wherewolf.test` requests. Objective-C tests
 reach app Swift types through protocols and `NSClassFromString`; never import the
@@ -194,7 +194,7 @@ app container, excluded from backups, until the user explicitly shares one.
 The same builds keep a field log (`FieldLog`) for testers: one JSON object a line in Application Support/FieldLog,
 a file per UTC day, 14 days and 20 MB at most, shared from Settings → Diagnostics. A run loop observer times each
 main-thread pass while the app is active; passes over 33 ms are logged as stalls with the tab, any presented screen
-and the flags set at the time (`FieldLog.setFlag`: ruler drag, coast, hold and pinch, shelf scrub, drawer drag,
+and the flags set at the time (`FieldLog.setFlag`: ruler drag, coast, hold and pinch, drawer drag,
 playback), and every pass over 8.3 ms counts in a histogram written with each 15-minute heartbeat (memory footprint,
 CPU seconds, app state, engine, queue size) and when the app leaves the foreground. It also logs memory over 256 MB
 in 64 MB steps, memory warnings, thermal and Low Power changes, lifecycle, launch options, every upload's result

@@ -275,11 +275,6 @@ enum HistoryRulerFraming {
         let stretch: HistoryRulerStretch
     }
 
-    static func nearestFrame(to step: Double, fits: [(HistoryRulerFrame, Fit)]) -> HistoryRulerFrame? {
-        fits.min { abs(log(max(1, $0.1.step) / max(1, step)))
-            < abs(log(max(1, $1.1.step) / max(1, step))) }?.0
-    }
-
     static func index(at time: Date, timestamps: [Date]) -> Double {
         index(at: time, pointCount: timestamps.count, timestampAt: { timestamps[$0] })
     }
@@ -520,6 +515,10 @@ final class HistoryLandmarks {
     let yearCells: [HistoryPeriodCell]
     let homeMoves: [HistoryHomeMove]
     let historySpan: TimeInterval
+    // The distance a full bar stands for: the longest but for the odd flight, so bars keep their height while scrolling.
+    private(set) lazy var dayScale = HistoryRulerCells.scale(dayCells.map(\.distance))
+    private(set) lazy var monthScale = HistoryRulerCells.scale(monthCells.map(\.distance))
+    private(set) lazy var yearScale = HistoryRulerCells.scale(yearCells.map(\.distance))
     private let distancePrefix: [Double]
     private let calendar: Calendar
     private let locale: Locale
@@ -738,10 +737,10 @@ final class HistoryLandmarks {
                 guard stops.indices.contains(upper), stops[upper].arrival <= night else { return nil }
                 return stops[upper]
             }()
-            var visited: [String] = []
+            var places: [String] = []
             var stop = lowerBound(stops.count) { stops[$0].departure >= start }
             while stop < stops.count, stops[stop].arrival < end {
-                if stops[stop].name != nil, !visited.contains(stops[stop].color) { visited.append(stops[stop].color) }
+                if let name = stops[stop].name, !places.contains(name) { places.append(name) }
                 stop += 1
             }
             var gap = lowerBound(gaps.count) { Double(gaps[$0].index) >= range.lowerBound }
@@ -754,7 +753,7 @@ final class HistoryLandmarks {
             }()
             let meters = measured ?? summaries[day]?.distance ?? 0
             days.append(HistoryDayCell(day: day, range: range, distance: meters, night: nightStop.map { .init(stop: $0) },
-                visited: Array(visited.prefix(4)), hasGap: hasGap,
+                places: places, hasGap: hasGap,
                 state: loading.map { $0.state == .loading ? .loading : .missing } ?? .loaded))
             day = next
         }
@@ -896,6 +895,10 @@ final class HistoryLandmarks {
         if let serverRuler { return serverRuler.timestamp(at: index) }
         guard !timestamps.isEmpty else { return .distantPast }
         return timestamps[min(timestamps.count - 1, max(0, index))]
+    }
+
+    func rulerIndex(at time: Date) -> Double {
+        serverRuler?.index(at: time) ?? HistoryRulerFraming.index(at: time, timestamps: timestamps)
     }
 
     func loadingDay(at index: Double) -> HistoryLoadingDay? {
@@ -1104,19 +1107,15 @@ final class HistoryLandmarks {
 }
 
 struct HistoryRulerLabelLayout {
-    enum Priority: Int { case year, month, day, started, stop, loading, gap, time }
+    enum Priority: Int { case year, month, day, started, gap, time }
     struct Candidate {
         let id: Int
         let priority: Priority
         let frame: CGRect
-        var symbolFrame: CGRect? = nil
-        // A capsule keeps its padding in both forms: the label layout treats it like any other frame.
-        var capsule = false
     }
     struct Placement {
         let id: Int
         let frame: CGRect
-        let symbolOnly: Bool
     }
 
     static func resolve(_ candidates: [Candidate]) -> [Placement] {
@@ -1124,14 +1123,8 @@ struct HistoryRulerLabelLayout {
         for candidate in candidates.sorted(by: {
             $0.priority.rawValue == $1.priority.rawValue ? $0.id < $1.id : $0.priority.rawValue < $1.priority.rawValue
         }) {
-            func fits(_ frame: CGRect) -> Bool {
-                !result.contains { $0.frame.insetBy(dx: -3, dy: 0).intersects(frame) }
-            }
-            if fits(candidate.frame) {
-                result.append(Placement(id: candidate.id, frame: candidate.frame, symbolOnly: false))
-            } else if let frame = candidate.symbolFrame, fits(frame) {
-                result.append(Placement(id: candidate.id, frame: frame, symbolOnly: true))
-            }
+            guard !result.contains(where: { $0.frame.insetBy(dx: -3, dy: 0).intersects(candidate.frame) }) else { continue }
+            result.append(Placement(id: candidate.id, frame: candidate.frame))
         }
         return result
     }
@@ -1224,7 +1217,7 @@ struct HistoryStopSnap {
     }
 }
 
-// MARK: - Mix levels, cells, crumbs
+// MARK: - Levels, cells, frames
 
 enum HistoryRulerLevel: Int, CaseIterable, Comparable {
     case points, stops, days, months, years
@@ -1329,7 +1322,8 @@ struct HistoryDayCell: Equatable {
     let range: ClosedRange<Double>
     let distance: Double
     let night: HistoryNightPlace?
-    let visited: [String]
+    // The named places visited, in order.
+    let places: [String]
     let hasGap: Bool
     let state: State
 }
@@ -1349,61 +1343,18 @@ struct HistoryHomeMove: Equatable {
     let color: String
 }
 
-struct HistoryRulerCrumb: Equatable {
-    let frame: HistoryRulerFrame
-    let title: String
-    let accessibility: String
-}
-
-enum HistoryRulerCrumbs {
-    // Only the frames the history spans, finer than the cells on screen; the day crumb always remains.
-    static func items(at time: Date, span: TimeInterval, level: HistoryRulerLevel, today: Date,
-                      calendar: Calendar, locale: Locale) -> [HistoryRulerCrumb] {
-        var items: [HistoryRulerCrumb] = []
-        func text(_ template: String) -> String {
-            let formatter = DateFormatter()
-            formatter.locale = locale
-            formatter.calendar = calendar
-            formatter.timeZone = calendar.timeZone
-            formatter.setLocalizedDateFormatFromTemplate(template)
-            return formatter.string(from: time)
-        }
-        let day = 86_400.0
-        if span >= 365 * day { items.append(.init(frame: .year, title: text("yyyy"), accessibility: "Fit \(text("yyyy"))")) }
-        if span >= 30 * day, level < .years {
-            items.append(.init(frame: .month, title: text("MMM"), accessibility: "Fit \(text("MMMM yyyy"))"))
-        }
-        if span >= 7 * day, level < .months,
-           let week = HistoryRulerFrame.week.interval(containing: time, calendar: calendar),
-           let month = calendar.dateInterval(of: .month, for: time),
-           let end = calendar.date(byAdding: .day, value: -1, to: week.end) {
-            func dateText(_ date: Date, _ template: String) -> String {
-                let formatter = DateFormatter()
-                formatter.locale = locale
-                formatter.calendar = calendar
-                formatter.timeZone = calendar.timeZone
-                formatter.setLocalizedDateFormatFromTemplate(template)
-                return formatter.string(from: date)
-            }
-            // Count the Monday–Sunday calendar rows intersecting the selected month,
-            // including its partial first week, to match the interval the chip fits.
-            let offset = (calendar.component(.weekday, from: month.start) - 2 + 7) % 7
-            let number = (calendar.component(.day, from: time) + offset - 1) / 7 + 1
-            let spoken = dateText(week.start, "MMMM d yyyy") + " through " + dateText(end, "MMMM d yyyy")
-            items.append(.init(frame: .week, title: "Week \(number)",
-                               accessibility: "Fit week \(number) of \(text("MMMM")), \(spoken)"))
-        }
-        if level < .days || items.isEmpty {
-            let isToday = calendar.isDate(time, inSameDayAs: today)
-            let title = span < day && isToday ? "Today" : text("EEE d")
-            items.append(.init(frame: .day, title: title, accessibility: "Fit \(text("EEEE, MMMM d"))"))
-        }
-        return items
-    }
-}
-
 enum HistoryRulerCells {
-    // Bars scale to the visible maximum, by square root so quiet days still show, with a floor so a single short day is not a full bar.
+    // The 95th percentile of the bars that have any distance, but at most eight times the median of those over 2 km:
+    // under twenty bars the percentile is the largest, and one flight would flatten the rest of a week.
+    static func scale(_ distances: [Double]) -> Double {
+        let known = distances.filter { $0.isFinite && $0 > 0 }.sorted()
+        guard !known.isEmpty else { return 0 }
+        let high = known[min(known.count - 1, Int((Double(known.count) * 0.95).rounded(.down)))]
+        let out = known.filter { $0 >= 2_000 }
+        return out.isEmpty ? high : min(high, out[(out.count - 1) / 2] * 8)
+    }
+
+    // Bars scale to that distance, by square root so quiet days still show, with a floor so a single short day is not a full bar.
     static func share(distance: Double, farthest: Double, floor: Double) -> Double {
         let top = max(floor, farthest)
         guard top > 0 else { return 0 }
@@ -1411,17 +1362,16 @@ enum HistoryRulerCells {
     }
 }
 
-// Two frames follow the stretch the ruler shows. The view frame is the one the ruler is in, the finest that
-// holds what it shows: the crumb's pill and the map's route mask. The shelf frame is its surroundings, the
-// finest at least 2.2 times that stretch, so a fitted day sits in its week and a fitted week in its month.
-enum HistoryShelfFraming {
+// The view frame is the one the track is in, the finest that holds what it shows: the frame button that is lit, the
+// date above the track and the map's route mask.
+enum HistoryViewFraming {
     private static let lengths: [(HistoryRulerFrame, TimeInterval)] =
         [(.day, 86_400), (.week, 7 * 86_400), (.month, 30 * 86_400), (.year, 365 * 86_400)]
 
     private static func order(_ frame: HistoryRulerFrame) -> Int { HistoryRulerFrame.allCases.firstIndex(of: frame) ?? 0 }
 
     // The finest frame the history spans that is at least `factor` times the visible stretch, else All.
-    static func frame(visible: TimeInterval, span: TimeInterval, factor: Double) -> HistoryRulerFrame {
+    private static func finest(visible: TimeInterval, span: TimeInterval, factor: Double) -> HistoryRulerFrame {
         for (frame, length) in lengths {
             if length > span * 1.05 { break }
             if length >= visible * factor { return frame }
@@ -1433,55 +1383,20 @@ enum HistoryShelfFraming {
     // short by the `keep` margin, so scrolling through uneven history near a threshold does not flip it.
     private static func settled(_ current: HistoryRulerFrame?, visible: TimeInterval, span: TimeInterval,
                                 factor: Double, keep: Double) -> HistoryRulerFrame {
-        let nominal = frame(visible: visible, span: span, factor: factor)
+        let nominal = finest(visible: visible, span: span, factor: factor)
         guard let current, order(current) < order(nominal),
               lengths.contains(where: { $0.0 == current && $0.1 <= span * 1.05 }) else { return nominal }
-        return order(current) >= order(frame(visible: visible, span: span, factor: keep)) ? current : nominal
-    }
-
-    static func automaticFrame(visible: TimeInterval, span: TimeInterval, current: HistoryRulerFrame? = nil) -> HistoryRulerFrame {
-        settled(current, visible: visible, span: span, factor: 2.2, keep: 1.9)
+        return order(current) >= order(finest(visible: visible, span: span, factor: keep)) ? current : nominal
     }
 
     // A fit leaves its frame filling the ruler's middle, so the stretch measured there is just under the
     // frame's length; 0.95 also admits a 25-hour day and a 31-day month against their nominal lengths.
-    static func viewFrame(visible: TimeInterval, span: TimeInterval, current: HistoryRulerFrame? = nil) -> HistoryRulerFrame {
+    static func frame(visible: TimeInterval, span: TimeInterval, current: HistoryRulerFrame? = nil) -> HistoryRulerFrame {
         settled(current, visible: visible, span: span, factor: 0.95, keep: 0.8)
     }
 
-    // At Live the shelf's frame ends now instead of at the calendar's edge, so it holds the day, week,
-    // month or year just lived rather than one mostly still to come: a calendar day is empty at 12:20 AM,
-    // and a calendar week on a Monday. The end is rounded up so the strip moves on only now and then.
-    static func rollingInterval(_ frame: HistoryRulerFrame, now: Date, calendar: Calendar) -> DateInterval? {
-        let midnight = calendar.startOfDay(for: now)
-        func rounded(to step: TimeInterval) -> Date {
-            midnight.addingTimeInterval((now.timeIntervalSince(midnight) / step).rounded(.up) * step)
-        }
-        let end: Date?, start: Date?
-        switch frame {
-        case .day:
-            end = rounded(to: 1_800)
-            start = end?.addingTimeInterval(-86_400)
-        case .week:
-            end = rounded(to: 6 * 3_600)
-            start = end?.addingTimeInterval(-7 * 86_400)
-        case .month:
-            end = calendar.date(byAdding: .day, value: 1, to: midnight)
-            start = end.flatMap { calendar.date(byAdding: .day, value: -30, to: $0) }
-        case .year:
-            end = calendar.dateInterval(of: .month, for: now)?.end
-            start = end.flatMap { calendar.date(byAdding: .year, value: -1, to: $0) }
-        case .all:
-            return nil
-        }
-        guard let start, let end, end > start else { return nil }
-        return DateInterval(start: start, end: end)
-    }
-
-    // The shelf stays at every level and scale once there are three hours of history, so the drawer keeps
-    // one height while browsing. Folding it when the ruler showed all history moved every control beneath
-    // it by 52 points, away from the finger that had just tapped All.
-    static func wanted(span: TimeInterval, pointCount: Int) -> Bool {
+    // Under three hours, one day's routes are all of them.
+    static func masksRoutes(span: TimeInterval, pointCount: Int) -> Bool {
         pointCount > 0 && span >= 3 * 3_600
     }
 }

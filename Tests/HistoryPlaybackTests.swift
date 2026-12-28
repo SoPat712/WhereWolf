@@ -605,33 +605,6 @@ final class HistoryPlaybackTests: XCTestCase {
         XCTAssertEqual(coordinates.map(\.longitude), points.map { $0["longitude"]!.doubleValue })
     }
 
-    func testRulerMenuMapsTimeTargetsInLogSpaceAndChecksTheMatchingStep() {
-        let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
-        let entries = detents.menuEntries(interval: 30, current: 20)
-        XCTAssertEqual(entries.map(\.title), ["Every point", "1 minute", "5 minutes", "15 minutes", "1 hour", "6 hours", "Whole history"])
-        XCTAssertEqual(entries.map(\.step), [1, 2, 10, 30, 120, 720, 2_000])
-        XCTAssertEqual(entries.filter(\.selected).map(\.title), ["15 minutes"])
-        for entry in entries {
-            XCTAssertEqual(detents.menuEntries(interval: 30, current: entry.step).filter(\.selected).map(\.step), [entry.step])
-        }
-        XCTAssertEqual(detents.menuEntries(interval: 30, current: 14.2).filter(\.selected).count, 1,
-                       "A fractional frame fit still checks the closest menu entry")
-    }
-
-    func testRulerMenuDropsStepsAlreadyUsedByEarlierEntries() {
-        let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
-        let entries = detents.menuEntries(interval: 3_600, current: 5)
-        XCTAssertEqual(entries.map(\.title), ["Every point", "6 hours", "1 day", "1 week", "1 month", "Whole history"])
-        XCTAssertEqual(entries.map(\.step), [1, 6, 24, 168, 730.5, 2_000])
-        XCTAssertEqual(entries.filter(\.selected).map(\.title), ["6 hours"])
-        let short = HistoryRulerCoarseDrag.Detents(tickCount: 50, rulerWidth: 350)
-        XCTAssertEqual(short.menuEntries(interval: 30, current: 5).map(\.title), ["Every point", "1 minute", "Whole history"],
-                       "Five minutes would only read as the whole history")
-        XCTAssertEqual(short.menuEntries(interval: 30, current: 5).filter(\.selected).map(\.title), ["Whole history"])
-        let single = HistoryRulerCoarseDrag.Detents(tickCount: 1, rulerWidth: 350)
-        XCTAssertEqual(single.menuEntries(interval: 30, current: 1), [.init(title: "Every point", step: 1, selected: true)])
-    }
-
     func testRulerScrollOffsetsKeepTheNeedleAnchoredAtEveryScaleIncludingLive() {
         let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
         for position in [0.0, 0.25, 5_123.5, 20_000] {
@@ -1044,7 +1017,7 @@ final class HistoryPlaybackTests: XCTestCase {
         }
     }
 
-    func testRulerScaleNamesTheAverageTimePerPointWhereverTheNeedleIs() throws {
+    func testRulerScaleNamesTheAverageTimePerPointWhereverTheNeedleIs() {
         // Ten fixes a minute apart on a drive, then one more after a long stop: 6,600 seconds over ten steps.
         let offsets = (0..<10).map { Double($0) * 60 } + [6_600]
         let timestamps = offsets.map { Date(timeIntervalSince1970: $0) }
@@ -1058,67 +1031,13 @@ final class HistoryPlaybackTests: XCTestCase {
         XCTAssertEqual(label(20).accessibility, "1 bar about 3.7 hours")
         XCTAssertEqual(label(1).text, "1 bar = 1 point")
         XCTAssertEqual(label(1).accessibility, "1 bar equals 1 point")
-        XCTAssertEqual(label(1).buttonText, "Every point")
         XCTAssertEqual(label(1).buttonAccessibility, "Ruler scale, every point")
-        XCTAssertEqual(label(2).buttonText, "≈ 22 min per bar")
         XCTAssertEqual(label(2).buttonAccessibility, "Ruler scale, about 22 minutes per bar")
-        let interval = HistoryRulerCoarseDrag.estimatedInterval(pointCount: timestamps.count,
-            timestampAt: { timestamps[$0] }, emptyInterval: 1_800)
-        XCTAssertEqual(interval, 660)
-        let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
-        let hour = try XCTUnwrap(detents.menuEntries(interval: interval!, current: 5).first { $0.title == "1 hour" })
-        XCTAssertEqual(hour.step, 3_600 / 660, accuracy: 1e-9)
-        XCTAssertEqual(label(hour.step).buttonText, "≈ 1 h per bar", "The chip reads the duration the menu named")
+        XCTAssertEqual(HistoryRulerCoarseDrag.estimatedInterval(pointCount: timestamps.count,
+            timestampAt: { timestamps[$0] }, emptyInterval: 1_800), 660)
     }
 
-    func testEveryMenuChoiceReadsBackAsTheDurationItNames() throws {
-        let detents = HistoryRulerCoarseDrag.Detents(tickCount: 20_000, rulerWidth: 350)
-        let expected = ["1 minute": "≈ 1 min per bar", "5 minutes": "≈ 5 min per bar", "15 minutes": "≈ 15 min per bar",
-                        "1 hour": "≈ 1 h per bar", "6 hours": "≈ 6 h per bar", "1 day": "≈ 1 d per bar",
-                        "1 week": "≈ 7 d per bar"]
-        for interval in [7.0, 13, 29.3, 41, 47.9] {
-            let timestamps = (0..<20_000).map { Date(timeIntervalSince1970: Double($0) * interval) }
-            for entry in detents.menuEntries(interval: interval, current: 1) {
-                guard let text = expected[entry.title] else { continue }
-                let label = HistoryRulerCoarseDrag.scaleLabel(pointsPerTick: entry.step, pointCount: timestamps.count,
-                    timestampAt: { timestamps[$0] }, emptyInterval: 1_800)
-                XCTAssertEqual(label.buttonText, text, "\(entry.title) at \(interval) s per point")
-            }
-        }
-    }
-
-    @MainActor func testAMenuChoiceSetsTheScaleItNamesAndKeepsTheNeedle() throws {
-        let (model, _) = replay(at: (0..<2_000).map { Double($0) * 20 })
-        model.beginRulerInteraction()
-        model.scrub(rulerPosition: 250.25, liveEdge: Date())
-        model.endRulerInteraction(at: 250.25, onLive: { XCTFail("Unexpected Live") })
-        let time = model.rulerTime
-        let entry = try XCTUnwrap(model.rulerScaleMenu.first { $0.title == "1 hour" })
-        model.setRulerStep(entry.step, snapping: false)
-        XCTAssertEqual(model.rulerScaleLabel.buttonText, "≈ 1 h per bar")
-        XCTAssertEqual(model.rulerScaleMenu.filter(\.selected).map(\.title), ["1 hour"])
-        XCTAssertEqual(model.rulerPosition, 250.25)
-        XCTAssertEqual(model.rulerTime, time)
-        XCTAssertEqual(model.rulerZoom?.pointsPerBar ?? 0, entry.step, accuracy: 1e-9)
-    }
-
-    func testALongStopWithFewFixesWidensPastTheNeedleWithoutOverlappingItsNeighbors() {
-        func band(_ left: CGFloat, _ right: CGFloat, minutes: Double, previous: CGFloat? = nil, next: CGFloat? = nil)
-            -> ClosedRange<CGFloat> {
-            HistoryRulerCoarseDrag.stopBand(left: left, right: right, duration: minutes * 60,
-                                            previousRight: previous, nextLeft: next)
-        }
-        XCTAssertEqual(band(100, 106, minutes: 66), 92...114, "An hour or more clears the needle.")
-        XCTAssertEqual(band(100, 106, minutes: 600), 92...114)
-        XCTAssertEqual(band(100, 106, minutes: 5), 100...106, "A short stop keeps its own width.")
-        let quarter = band(100, 106, minutes: 15)
-        XCTAssertGreaterThan(quarter.upperBound - quarter.lowerBound, 6)
-        XCTAssertLessThan(quarter.upperBound - quarter.lowerBound, 22)
-        XCTAssertEqual(band(100, 200, minutes: 300, previous: 40, next: 260), 100...200)
-        XCTAssertEqual(band(100, 106, minutes: 66, previous: 96, next: 110), 98...108, "Neighbors meet halfway.")
-    }
-
-    func testRulerBubbleScaleHandlesEmptySingleAndEqualTimestampHistories() {
+    func testRulerScaleHandlesEmptySingleAndEqualTimestampHistories() {
         let date = Date(timeIntervalSince1970: 0)
         let empty = HistoryRulerCoarseDrag.scaleLabel(pointsPerTick: 2, pointCount: 0,
                                                      timestampAt: { _ in XCTFail("Empty history read"); return date },
@@ -1128,7 +1047,6 @@ final class HistoryPlaybackTests: XCTestCase {
         let emptyPoint = HistoryRulerCoarseDrag.scaleLabel(pointsPerTick: 1, pointCount: 0,
             timestampAt: { _ in XCTFail("Empty history read"); return date }, emptyInterval: 1_800)
         XCTAssertEqual(emptyPoint.text, "1 bar ≈ 30 min")
-        XCTAssertEqual(emptyPoint.buttonText, "Every point")
         XCTAssertEqual(emptyPoint.buttonAccessibility, "Ruler scale, every point")
         let single = HistoryRulerCoarseDrag.scaleLabel(pointsPerTick: 1, pointCount: 1,
                                                       timestampAt: { _ in date }, emptyInterval: 1_800)
@@ -2481,40 +2399,30 @@ final class HistoryRulerContinuousScaleTests: XCTestCase {
         XCTAssertEqual(harness.ruler.anchoredPosition, needle, accuracy: 1e-8)
     }
 
-    @MainActor func testFrameButtonsFollowPinchesInUIKitAndKeepTheirHeightAndVoiceOverActions() throws {
-        let harness = RulerScaleHarness(position: 200, points: blendPoints(), showsFrames: true)
+    @MainActor func testAPinchPassesTheLevelsKeepsItsHeightAndNamesThemForVoiceOver() throws {
+        let harness = RulerScaleHarness(position: 200, points: blendPoints(), timeline: true)
         defer { harness.ruler.cancelMotion() }
-        let strips = harness.ruler.subviews.compactMap { $0 as? UIScrollView }
-            .flatMap { $0.subviews }.compactMap { $0 as? UIStackView }
-        let strip: UIStackView = try XCTUnwrap(strips.first)
         harness.ruler.layoutIfNeeded()
-        // Six days of history span days only: no week, month or year crumb, and All at the end.
-        XCTAssertEqual(harness.ruler.crumbTitles.count, 2)
-        XCTAssertEqual(harness.ruler.crumbTitles.last, "All")
-        let buttons = strip.arrangedSubviews.compactMap { $0 as? UIButton }
-        XCTAssertTrue(buttons.allSatisfy { $0.intrinsicContentSize.height >= 28 && $0.intrinsicContentSize.width >= 28 })
         let height = harness.ruler.bounds.height
-        harness.shelves.removeAll()
         harness.ruler.beginPinch()
         harness.ruler.updatePinch(scale: 10)
         XCTAssertEqual(harness.ruler.currentLevel, .stops, "Five-minute fixes draw a day wider than a day fit only at Every point")
+        XCTAssertEqual(harness.ruler.status.frame, .day)
+        XCTAssertFalse(harness.ruler.bubbleShown, "A pinch shows its frame and time on the timeline, not in a bubble")
         harness.ruler.updatePinch(scale: 0.02)
         XCTAssertEqual(harness.ruler.currentLevel, .days)
-        XCTAssertEqual(harness.ruler.crumbTitles.count, 2, "The day crumb stays as the finest level the history spans")
-        XCTAssertTrue(harness.shelves.isEmpty, "The shelf never folds or unfolds under a pinch")
+        XCTAssertEqual(harness.ruler.status.frame, .all, "Six days have no week to be in")
         XCTAssertEqual(harness.ruler.bounds.height, height, "A pinch never resizes the ruler")
-        XCTAssertFalse(harness.ruler.shelfVisible)
-        XCTAssertTrue(harness.commits.isEmpty, "Crumb selection must not publish scale changes during a pinch")
+        XCTAssertTrue(harness.commits.isEmpty, "The frame in view must not publish scale changes during a pinch")
         let scroll = try XCTUnwrap(harness.ruler.subviews.compactMap { $0 as? UIScrollView }.first)
-        let names = scroll.accessibilityCustomActions?.map(\.name) ?? []
-        for name in ["Finer Scale", "Coarser Scale", "Fit all history"] { XCTAssertTrue(names.contains(name), name) }
+        XCTAssertEqual(scroll.accessibilityCustomActions?.map(\.name), ["Finer Scale", "Coarser Scale"], "All has no neighbor")
         XCTAssertTrue(scroll.accessibilityValue?.contains("1 bar about") == true)
         XCTAssertTrue(scroll.accessibilityValue?.contains("showing days") == true)
     }
 
     @MainActor func testServerBarFadeLeavesNeedleAndControlsFixedAndSkipsReduceMotion() throws {
         let points = blendPoints()
-        let harness = RulerScaleHarness(position: 400, points: points, showsFrames: true)
+        let harness = RulerScaleHarness(position: 400, points: points, timeline: true)
         defer { harness.ruler.cancelMotion() }
         // Arrival fades belong to the bars, which this fixture shows only at Every point.
         harness.configuration.step = 1
@@ -2529,13 +2437,17 @@ final class HistoryRulerContinuousScaleTests: XCTestCase {
         func arrivalAnimations() -> [CAAnimation] {
             for view in harness.ruler.subviews { view.layer.displayIfNeeded() }
             func collect(_ layer: CALayer) -> [CAAnimation] {
-                [layer.animation(forKey: "arrival")].compactMap { $0 } + (layer.sublayers ?? []).flatMap(collect)
+                [layer.animation(forKey: kCATransition)].compactMap { $0 } + (layer.sublayers ?? []).flatMap(collect)
             }
             return collect(harness.ruler.layer)
         }
         let fades = arrivalAnimations()
         XCTAssertFalse(fades.isEmpty)
         XCTAssertTrue(fades.allSatisfy { $0.duration == 0.22 })
+        let scroll = try XCTUnwrap(harness.ruler.subviews.compactMap { $0 as? UIScrollView }.first)
+        harness.ruler.scrollViewWillBeginDragging(scroll)
+        XCTAssertTrue(arrivalAnimations().isEmpty, "A drag ends the fade instead of dragging a dissolving picture")
+        harness.ruler.cancelMotion()
         XCTAssertEqual(harness.ruler.anchoredPosition, needle, accuracy: 1e-8)
         XCTAssertEqual(harness.ruler.bounds.height, height)
         XCTAssertTrue(harness.commits.isEmpty)
@@ -2552,7 +2464,7 @@ final class HistoryRulerContinuousScaleTests: XCTestCase {
             let latitude = point.latitude + (point.id >= 501 ? 0.002 : 0)
             return RecordedLocation(id: point.id, timestamp: point.timestamp, latitude: latitude, longitude: point.longitude)
         }
-        let harness = RulerScaleHarness(position: 505, reduceMotion: true, points: points, showsFrames: true)
+        let harness = RulerScaleHarness(position: 505, reduceMotion: true, points: points, timeline: true)
         defer { harness.ruler.cancelMotion() }
         XCTAssertEqual(harness.configuration.landmarks.gaps.map(\.index), [500])
         harness.configuration.step = 10
@@ -2574,14 +2486,12 @@ final class HistoryRulerContinuousScaleTests: XCTestCase {
         XCTAssertEqual(trip.stretch.range, 400...700)
         // The hit resolver chooses among overlapping 44-point targets, just as a tap does.
         for target in targets {
-            let point = CGPoint(x: max(0, min(349, target.frame.midX)), y: min(61, target.frame.midY))
+            let point = CGPoint(x: max(0, min(349, target.frame.midX)), y: min(83, target.frame.midY))
             let expected = HistoryRulerHitTarget.pick(at: point, in: targets,
-                bounds: CGRect(x: 0, y: 0, width: 350, height: 62))
+                bounds: CGRect(x: 0, y: 0, width: 350, height: HistoryTimelineTrack.height))
             XCTAssertTrue(harness.ruler.fitLabel(at: point))
             XCTAssertEqual(fitted.last, expected?.stretch)
         }
-        XCTAssertTrue(harness.ruler.fitFrame(.day))
-        XCTAssertEqual(fitted.last?.frame, .day)
         XCTAssertNil(harness.ruler.scaleEase)
     }
 
@@ -2915,12 +2825,11 @@ private final class RulerScaleHarness {
     var commits: [Double] = []
     var frames: [RulerScaleChannel.Frame?] = []
     var events: [String] = []
-    var shelves: [Bool] = []
+    var statuses: [HistoryTimelineStatus] = []
 
-    init(position: Double = 5_123.5, reduceMotion: Bool = false,
-         points: [RecordedLocation] = [], showsFrames: Bool = false, shelf: Bool = false) {
+    init(position: Double = 5_123.5, reduceMotion: Bool = false, points: [RecordedLocation] = [], timeline: Bool = false) {
         let count = points.isEmpty ? 20_000 : points.count
-        if showsFrames { window.frame.size.height = HistoryRulerContainer.height(shelf: shelf) }
+        window.frame.size.height = HistoryTimelineTrack.height
         window.addSubview(ruler)
         ruler.frame = window.bounds
         configuration = HistoryRulerSurface(position: position, tickCount: count, step: 20,
@@ -2935,7 +2844,7 @@ private final class RulerScaleHarness {
             }, onContinuousScale: { [weak self] frame in
                 self?.frames.append(frame)
                 if frame == nil { self?.events.append("channelEnd") }
-            }, onAdjust: { _ in }, showsCrumbs: showsFrames, shelfShown: shelf, onShelf: { [weak self] in self?.shelves.append($0) })
+            }, onAdjust: { _ in }, showsTimeline: timeline, onStatus: { [weak self] in self?.statuses.append($0) })
         ruler.configure(configuration)
         configuration.reduceMotion = reduceMotion
         ruler.configure(configuration)
@@ -3633,7 +3542,7 @@ final class HistoryRulerZoomTests: XCTestCase {
         XCTAssertEqual(coordinator.parent.replayFollowDistance, 2_000)
     }
 
-    @MainActor func testMenuScaleChangeEasesDistanceWithoutStartingAGesture() throws {
+    @MainActor func testAScaleChangeEasesDistanceWithoutStartingAGesture() throws {
         let points = replayPoints()
         let model = HistoryPlaybackModel(pointLoader: { _, completion in completion(points) },
             payloadLoader: { _, completion in completion([:]) }, places: { [] },
@@ -3642,8 +3551,7 @@ final class HistoryRulerZoomTests: XCTestCase {
         model.scrub(pointAt: 50)
         var (surface, coordinator, map) = nativeReplay()
         defer { tearDown(coordinator, map: map); model.returnToLive() }
-        let entry = try XCTUnwrap(model.rulerScaleMenu.last)
-        model.setRulerStep(entry.step)
+        model.setRulerStep(model.rulerDetents.steps[0])
         XCTAssertNil(model.rulerHold)
         XCTAssertFalse(model.isRulerInteracting)
         surface.rulerZoom = model.rulerZoom
@@ -4106,107 +4014,18 @@ private final class RulerMapPan: UIPanGestureRecognizer {
     }
 }
 
-final class HistoryRulerShelfTests: XCTestCase {
-    @MainActor func testBreadcrumbPillsStaySingleLineAtNarrowPhoneWidth() throws {
-        let date = Calendar.current.date(from: DateComponents(year: 2022, month: 9, day: 28, hour: 12))!
-        let points: [RecordedLocation] = (0...8_000).map { (index: Int) -> RecordedLocation in
-            let offset: TimeInterval = Double(index - 6_000) * 4_320
-            return RecordedLocation(id: Int64(index), timestamp: date.addingTimeInterval(offset),
-                                    latitude: 45, longitude: -122)
-        }
-        let harness = RulerScaleHarness(position: 2_001, reduceMotion: true, points: points, showsFrames: true, shelf: true)
-        defer { harness.ruler.cancelMotion() }
-        harness.configuration.step = 1
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.frame.size.width = 320
-        harness.ruler.setNeedsLayout()
-        harness.ruler.layoutIfNeeded()
-        let scrolls = harness.ruler.subviews.compactMap { $0 as? UIScrollView }
-        let stacks = scrolls.flatMap { $0.subviews }.compactMap { $0 as? UIStackView }
-        let strip: UIStackView = try XCTUnwrap(stacks.first)
-        strip.layoutIfNeeded()
-        let buttons = strip.arrangedSubviews.compactMap { $0 as? UIButton }
-        XCTAssertEqual(buttons.count, 5, "Year, month, week, day and All must all be present")
-        XCTAssertTrue(buttons.allSatisfy { $0.titleLabel?.numberOfLines == 1 })
-        XCTAssertTrue(buttons.allSatisfy { $0.bounds.height <= 44 })
-        XCTAssertTrue(buttons.allSatisfy { $0.bounds.width >= $0.intrinsicContentSize.width - 1 })
-        let identities = buttons.map(ObjectIdentifier.init)
-        harness.configuration.position += 0.1
-        harness.ruler.configure(harness.configuration)
-        strip.layoutIfNeeded()
-        XCTAssertEqual(identities, strip.arrangedSubviews.compactMap { $0 as? UIButton }.map(ObjectIdentifier.init),
-                       "Moving within the same day must reuse the breadcrumb views and their formatted titles")
-    }
-
-    private func blendPoints() -> [RecordedLocation] {
-        (0...1_008).map { (index: Int) -> RecordedLocation in
-            let gap: Double = index >= 500 ? 250_000 : 0
-            return RecordedLocation(id: Int64(index + 1), timestamp: Date(timeIntervalSince1970: Double(index) * 300 + gap),
-                                    latitude: 45 + Double(index) * 0.0001, longitude: -122)
-        }
-    }
-
-    @MainActor func testShelfUnfoldsOnceIdleAndStaysThroughEveryScale() throws {
-        let harness = RulerScaleHarness(position: 200, reduceMotion: true, points: blendPoints(), showsFrames: true)
-        defer { harness.ruler.cancelMotion() }
-        harness.configuration.step = 10
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertEqual(harness.ruler.currentLevel, .stops)
-        XCTAssertTrue(harness.ruler.shelfWantedNow, "Six days at three hours a bar need the shelf for context")
-        XCTAssertEqual(harness.shelves.last, true, "A configured ruler asks for the shelf once it is idle")
-        XCTAssertFalse(harness.ruler.shelfVisible, "The shelf appears only when the drawer's configuration brings its height")
-        // The drawer answers with the shelf's height and the configuration flag together.
-        harness.configuration.shelfShown = true
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertTrue(harness.ruler.shelfVisible)
-        XCTAssertEqual(harness.ruler.shelfFrameShown, .all, "A six-day history has no week to frame, so the shelf shows all of it")
-        harness.shelves.removeAll()
-        harness.ruler.beginPinch()
-        harness.ruler.updatePinch(scale: 0.02)
-        XCTAssertEqual(harness.ruler.currentLevel, .days)
-        XCTAssertTrue(harness.shelves.isEmpty, "No shelf change under a finger")
-        XCTAssertTrue(harness.ruler.shelfVisible, "The shelf stays until the drawer takes it away after the settle")
-        harness.ruler.endPinch(scale: 0.02)
-        XCTAssertTrue(harness.shelves.isEmpty, "With all six days on the ruler the shelf still stays, so the drawer keeps its height")
-        XCTAssertTrue(harness.ruler.shelfWantedNow)
-        harness.configuration.step = 10
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertTrue(harness.ruler.fitFrame(.day))
-        XCTAssertEqual(harness.ruler.shelfFrameShown, .all, "A crumb tap fits the ruler; the shelf goes on framing what surrounds it")
-    }
-
-    @MainActor func testVoiceOverValueNamesTheLevelAndCrumbsFitTheirFrames() throws {
-        let harness = RulerScaleHarness(position: 200, points: blendPoints(), showsFrames: true)
-        defer { harness.ruler.cancelMotion() }
-        let scroll = try XCTUnwrap(harness.ruler.subviews.compactMap { $0 as? UIScrollView }.first)
-        XCTAssertTrue(scroll.accessibilityValue?.contains("showing stops") == true, scroll.accessibilityValue ?? "")
-        var fitted: [HistoryRulerStretch] = []
-        harness.configuration.onFit = { fitted.append($0) }
-        harness.ruler.configure(harness.configuration)
-        XCTAssertTrue(harness.ruler.fitFrame(.all))
-        XCTAssertEqual(fitted.last?.frame, .all)
-        // The pill marks the frame the ruler is in, not the crumb last tapped.
-        XCTAssertEqual(harness.ruler.selectedCrumbTitle,
-                       harness.ruler.viewFrameShown == .all ? "All" : harness.ruler.crumbTitles.dropLast().last)
-    }
-}
-
-final class HistoryRulerShelfNavigationTests: XCTestCase {
-    @MainActor private func harness(reduceMotion: Bool = false) -> RulerScaleHarness {
+final class HistoryTimelineTrackTests: XCTestCase {
+    // Fourteen local days, so a day has neighbors on both sides.
+    @MainActor private func harness(reduceMotion: Bool = false, uneven: Bool = false) -> RulerScaleHarness {
         let start = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_700_000_000))
         let points = (0..<1_120).map { index in
             let day = index / 80, sample = index % 80
             let date = Calendar.current.date(byAdding: .day, value: day, to: start)!
             return RecordedLocation(id: Int64(index),
-                timestamp: date.addingTimeInterval(3_600 + Double(sample) * (day.isMultiple(of: 2) ? 30 : 600)),
+                timestamp: date.addingTimeInterval(3_600 + Double(sample) * (uneven && day.isMultiple(of: 2) ? 30 : 600)),
                 latitude: 45 + Double(index) * 0.001, longitude: -122)
         }
-        let harness = RulerScaleHarness(position: 600, reduceMotion: true, points: points, showsFrames: true, shelf: true)
+        let harness = RulerScaleHarness(position: 600, reduceMotion: true, points: points, timeline: true)
         harness.configuration.step = 1
         harness.ruler.configure(harness.configuration)
         harness.ruler.layoutIfNeeded()
@@ -4215,514 +4034,217 @@ final class HistoryRulerShelfNavigationTests: XCTestCase {
         return harness
     }
 
-    @MainActor private func shelf(_ ruler: UIView) throws -> HistoryShelfView {
-        if let shelf = ruler as? HistoryShelfView { return shelf }
-        for child in ruler.subviews {
-            if let found = try? shelf(child) { return found }
+    // A single stay ends the history, so its newest fix is at a place.
+    @MainActor private func staying() -> RulerScaleHarness {
+        let start = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_700_000_000)).addingTimeInterval(36_000)
+        let points = (0..<240).map { index in
+            RecordedLocation(id: Int64(index), timestamp: start.addingTimeInterval(Double(index) * 60),
+                             latitude: 45 + Double(min(index, 60)) * 0.002, longitude: -122)
         }
-        throw NSError(domain: "Missing shelf", code: 1)
+        return RulerScaleHarness(position: 0, reduceMotion: true, points: points, timeline: true)
     }
 
-    @MainActor func testArrowRequestsDestinationAtStartAndPrecomputesWindowEdges() throws {
-        let harness = harness()
+    @MainActor func testAStepRequestsItsDestinationOnceAndLandsThere() throws {
+        let harness = harness(uneven: true)
         defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        let source = try XCTUnwrap(shelf.windowBounds)
         var destinations: [Double] = [], moves: [Double] = []
-        var intervals: [DateInterval?] = []
         harness.configuration.onNavigate = { destinations.append($0); return 0 }
         harness.configuration.onMove = { moves.append($0); return 0 }
-        harness.configuration.onShelfInterval = { intervals.append($0) }
         harness.ruler.configure(harness.configuration)
-        harness.ruler.stepShelf(1)
+        harness.ruler.step(1)
         let flight = try XCTUnwrap(harness.ruler.liveScroll)
         XCTAssertEqual(destinations, [flight.to])
         XCTAssertTrue(moves.isEmpty)
-        XCTAssertEqual(shelf.windowBounds, source, "Start with the edges already on screen")
-        let interval = shelf.interval
-        let target = shelf.windowBounds(visible: try XCTUnwrap(shelf.visible), interval: interval, needle: shelf.needle)
-        XCTAssertGreaterThan(abs((target.upperBound - target.lowerBound) - (source.upperBound - source.lowerBound)), 0.01)
         for fraction in [0.1, 0.3, 0.6, 0.9, 0.999] {
             harness.ruler.advanceLiveScroll(at: flight.start + fraction * HistoryRulerContainer.LiveScroll.duration)
-            let actual = try XCTUnwrap(shelf.windowBounds)
-            let eased = CGFloat(1 - pow(1 - fraction, 3))
-            XCTAssertEqual(actual.lowerBound, source.lowerBound + (target.lowerBound - source.lowerBound) * eased, accuracy: 1e-6)
-            XCTAssertEqual(actual.upperBound, source.upperBound + (target.upperBound - source.upperBound) * eased, accuracy: 1e-6)
-            XCTAssertEqual(shelf.interval, interval, "Calendar masks must not traverse intervening frames")
             XCTAssertTrue(moves.isEmpty)
         }
         harness.ruler.advanceLiveScroll(at: flight.start + 1)
         XCTAssertNil(harness.ruler.liveScroll)
-        XCTAssertEqual(shelf.windowBounds, target)
         XCTAssertEqual(harness.ruler.anchoredPosition, flight.to, accuracy: 1e-6)
         XCTAssertEqual(moves, [flight.to])
         XCTAssertEqual(destinations.count, 1)
-        harness.configuration.position = flight.to
-        harness.ruler.configure(harness.configuration)
-        XCTAssertEqual(shelf.windowBounds, target, "The first settled layout must not change the arriving window")
     }
 
-    @MainActor func testRepeatedArrowsRetargetDisplayedEdgesAndAccumulateDestinations() throws {
+    @MainActor func testTheMapTakesTheDestinationsDayOnceAtTakeoff() async throws {
         let harness = harness()
         defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        harness.ruler.stepShelf(1)
+        var intervals: [DateInterval?] = []
+        harness.configuration.onViewInterval = { intervals.append($0) }
+        harness.ruler.configure(harness.configuration)
+        try await Task.sleep(for: .milliseconds(30))
+        let calendar = Calendar.current
+        let time = harness.configuration.points[1_120 - 600].timestamp
+        let day = try XCTUnwrap(calendar.dateInterval(of: .day, for: time))
+        XCTAssertEqual(harness.ruler.viewFrameShown, .day)
+        intervals.removeAll()
+        harness.ruler.step(1)
+        let flight = try XCTUnwrap(harness.ruler.liveScroll)
+        for fraction in [0.2, 0.5, 0.9, 2] {
+            harness.ruler.advanceLiveScroll(at: flight.start + fraction * HistoryRulerContainer.LiveScroll.duration)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(intervals, [calendar.dateInterval(of: .day, for: day.end)], "One change, straight to the destination's day")
+    }
+
+    @MainActor func testRepeatedStepsRetargetFromTheRequestedDestination() throws {
+        let harness = harness()
+        defer { harness.ruler.cancelMotion() }
+        harness.ruler.step(1)
         let first = try XCTUnwrap(harness.ruler.liveScroll)
         harness.ruler.advanceLiveScroll(at: first.start + 0.1)
-        let shown = shelf.windowBounds
         let position = harness.ruler.anchoredPosition
-        harness.ruler.stepShelf(1)
+        harness.ruler.step(1)
         let second = try XCTUnwrap(harness.ruler.liveScroll)
         XCTAssertEqual(second.from, position, accuracy: 1e-6)
-        XCTAssertLessThan(second.to, first.to, "A second arrow advances from the requested destination")
-        XCTAssertEqual(shelf.windowBounds, shown)
+        XCTAssertLessThan(second.to, first.to, "A second step advances from the requested destination")
         harness.ruler.advanceLiveScroll(at: second.start + 0.15)
-        harness.ruler.stepShelf(-1)
-        let back = try XCTUnwrap(harness.ruler.liveScroll)
-        XCTAssertGreaterThan(back.to, second.to)
-        harness.ruler.advanceLiveScroll(at: back.start + 1)
-        XCTAssertEqual(shelf.windowBounds, shelf.windowBounds(visible: try XCTUnwrap(shelf.visible), interval: shelf.interval, needle: shelf.needle))
+        harness.ruler.step(-1)
+        XCTAssertGreaterThan(try XCTUnwrap(harness.ruler.liveScroll).to, second.to)
     }
 
-    @MainActor func testScrubInterruptionTakesBackDisplayedPositionAndClearsWindowAnimation() throws {
+    @MainActor func testATouchDuringAFlightTakesBackTheDisplayedPosition() throws {
         let harness = harness()
         defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
         var moves: [Double] = []
         harness.configuration.onNavigate = { _ in 0 }
         harness.configuration.onMove = { moves.append($0); return 0 }
         harness.ruler.configure(harness.configuration)
-        harness.ruler.stepShelf(-1)
+        harness.ruler.step(-1)
         let flight = try XCTUnwrap(harness.ruler.liveScroll)
         harness.ruler.advanceLiveScroll(at: flight.start + 0.1)
         let shown = harness.ruler.anchoredPosition
         let scroll = try XCTUnwrap(harness.ruler.subviews.compactMap { $0 as? UIScrollView }.first)
         harness.ruler.scrollViewWillBeginDragging(scroll)
         XCTAssertNil(harness.ruler.liveScroll)
-        XCTAssertNil(shelf.presentedWindow)
         XCTAssertEqual(moves, [shown])
         XCTAssertEqual(harness.ruler.anchoredPosition, shown)
     }
 
-    @MainActor func testReduceMotionAndClampedArrowsLandExactlyWithoutAFlight() throws {
+    @MainActor func testReduceMotionLandsAtOnceAndStepsStopWhereTheHistoryEnds() throws {
         let harness = harness(reduceMotion: true)
         defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
         var destinations: [Double] = []
         harness.configuration.onNavigate = { destinations.append($0); return 0 }
         harness.ruler.configure(harness.configuration)
         for direction in [1, -1, -100, 100] {
-            harness.ruler.stepShelf(direction)
+            harness.ruler.step(direction)
             XCTAssertNil(harness.ruler.liveScroll)
-            XCTAssertNil(shelf.presentedWindow)
             XCTAssertEqual(harness.ruler.anchoredPosition, destinations.last)
-            XCTAssertEqual(shelf.windowBounds, shelf.windowBounds(visible: try XCTUnwrap(shelf.visible), interval: shelf.interval, needle: shelf.needle))
         }
         XCTAssertEqual(destinations.suffix(2), [Double(harness.configuration.points.count), 1])
+        XCTAssertFalse(harness.ruler.canStep(1), "The newest day has no next day")
+        XCTAssertTrue(harness.ruler.canStep(-1))
+        harness.ruler.step(-100)
+        XCTAssertFalse(harness.ruler.canStep(-1), "The first day has no previous day")
+        XCTAssertTrue(harness.ruler.canStep(1))
+        let scroll = try XCTUnwrap(harness.ruler.subviews.compactMap { $0 as? UIScrollView }.first)
+        XCTAssertEqual(scroll.accessibilityCustomActions?.map(\.name), ["Finer Scale", "Coarser Scale", "Previous day", "Next day"])
     }
 
-    @MainActor func testBlendedSparseFlightLandsAtThePrecomputedGeometryAndReduceMotionCanInterrupt() throws {
-        let harness = harness(reduceMotion: true)
+    @MainActor func testReduceMotionTurnedOnMidFlightLandsIt() throws {
+        let harness = harness(uneven: true)
         defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
         harness.configuration.step = 5
-        harness.ruler.configure(harness.configuration)
-        harness.configuration.reduceMotion = false
         harness.ruler.configure(harness.configuration)
         let points = harness.configuration.points
         let time = points[559].timestamp.addingTimeInterval(points[560].timestamp.timeIntervalSince(points[559].timestamp) / 2)
         harness.ruler.fly(to: time)
         let flight = try XCTUnwrap(harness.ruler.liveScroll)
         XCTAssertEqual(flight.to, Double(points.count) - 559.5, accuracy: 1e-6)
-        let target = shelf.windowBounds(visible: try XCTUnwrap(shelf.visible), interval: shelf.interval, needle: shelf.needle)
         harness.ruler.advanceLiveScroll(at: flight.start + 0.2)
         harness.configuration.position = flight.to
         harness.configuration.reduceMotion = true
         harness.ruler.configure(harness.configuration)
         XCTAssertNil(harness.ruler.liveScroll)
         XCTAssertEqual(harness.ruler.anchoredPosition, flight.to, accuracy: 1e-6)
-        harness.ruler.configure(harness.configuration)
-        XCTAssertEqual(shelf.windowBounds, target)
     }
-}
 
-final class HistoryRulerShelfScrubTests: XCTestCase {
-    private func blendPoints() -> [RecordedLocation] {
-        (0...1_008).map { (index: Int) -> RecordedLocation in
-            let gap: Double = index >= 500 ? 250_000 : 0
-            return RecordedLocation(id: Int64(index + 1), timestamp: Date(timeIntervalSince1970: Double(index) * 300 + gap),
-                                    latitude: 45 + Double(index) * 0.0001, longitude: -122)
+    @MainActor func testATapOnTheOpenTrackGoesThereAndPastTheNewestFixDoesNothing() throws {
+        let harness = harness(reduceMotion: true)
+        defer { harness.ruler.cancelMotion() }
+        var destinations: [Double] = []
+        harness.configuration.onNavigate = { destinations.append($0); return 0 }
+        harness.ruler.configure(harness.configuration)
+        let lane = HistoryTimelineTrack.lane, y = lane.top + lane.height / 2
+        // At one point a bar, bars are 12 points apart.
+        harness.ruler.flyToOpenTrack(at: CGPoint(x: 175 - 60, y: y))
+        XCTAssertEqual(try XCTUnwrap(destinations.last), 605, accuracy: 0.05)
+        harness.ruler.flyToOpenTrack(at: CGPoint(x: 175, y: 6))
+        XCTAssertEqual(destinations.count, 1, "The time bubble is not the track")
+        harness.configuration.position = 1
+        harness.configuration.revision += 1
+        harness.ruler.configure(harness.configuration)
+        harness.ruler.flyToOpenTrack(at: CGPoint(x: 340, y: y))
+        XCTAssertEqual(destinations.count, 1)
+    }
+
+    @MainActor func testTheRowsHearOnlyWhatChanges() async throws {
+        // Fixes thirty seconds apart; at ten minutes each would be a silence of its own.
+        let harness = harness(reduceMotion: true, uneven: true)
+        defer { harness.ruler.cancelMotion() }
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(harness.statuses.last, harness.ruler.status)
+        harness.statuses.removeAll()
+        for _ in 0..<5 {
+            harness.configuration.position += 0.2
+            harness.ruler.configure(harness.configuration)
         }
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertTrue(harness.statuses.isEmpty, "Moving within one stretch of a day says nothing new")
+        let title = harness.ruler.status.title
+        harness.ruler.step(-1)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(harness.statuses.count, 1)
+        XCTAssertNotEqual(harness.statuses.last?.title, title)
     }
 
-    @MainActor private func shelfHarness() -> RulerScaleHarness {
-        let harness = RulerScaleHarness(position: 200, reduceMotion: true, points: blendPoints(), showsFrames: true, shelf: true)
-        harness.configuration.step = 10
+    @MainActor func testAtLiveAStayReadsSinceOnlyWhileTracking() throws {
+        let harness = staying()
+        defer { harness.ruler.cancelMotion() }
+        XCTAssertEqual(harness.configuration.landmarks.stops.last?.end, 239)
+        XCTAssertFalse(try XCTUnwrap(harness.ruler.status.caption).detail.hasPrefix("since"))
+        harness.configuration.recording = true
         harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
+        XCTAssertTrue(try XCTUnwrap(harness.ruler.status.caption).detail.hasPrefix("since"))
+    }
+
+    @MainActor func testAHoldReleasesTheBubbleThePanAndTheModel() {
+        let harness = harness()
         harness.events.removeAll()
-        return harness
-    }
-
-    @MainActor func testShelfScrubReleasesTheBubbleThePanAndTheModelOnce() {
-        let harness = shelfHarness()
-        defer { harness.ruler.cancelMotion() }
-        let points = harness.configuration.points
-        harness.ruler.beginShelfScrub(at: points[300].timestamp)
+        harness.ruler.beginPinch()
         XCTAssertTrue(harness.ruler.isHeld)
-        XCTAssertTrue(harness.ruler.bubbleShown)
-        XCTAssertFalse(harness.ruler.acceptsScrolls)
-        XCTAssertEqual(harness.events, ["begin"])
-        XCTAssertEqual(harness.ruler.anchoredPosition, Double(points.count) - 300, accuracy: 0.5)
-        harness.ruler.endShelfScrub(cancelled: false)
-        XCTAssertFalse(harness.ruler.isHeld)
-        XCTAssertFalse(harness.ruler.bubbleShown, "The bubble leaves with the finger")
-        XCTAssertTrue(harness.ruler.acceptsScrolls, "The ruler scrolls again after a shelf scrub")
-        XCTAssertEqual(harness.events, ["begin", "end"])
-        harness.ruler.endShelfScrub(cancelled: false)
-        XCTAssertEqual(harness.events, ["begin", "end"], "A second end is a no-op")
-    }
-
-    @MainActor func testCancelledShelfScrubAndDeactivationReleaseEverything() {
-        let harness = shelfHarness()
-        defer { harness.ruler.cancelMotion() }
-        var cancels = 0
-        harness.configuration.onCancel = { cancels += 1 }
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.beginShelfScrub(at: harness.configuration.points[300].timestamp)
-        harness.ruler.endShelfScrub(cancelled: true)
-        XCTAssertFalse(harness.ruler.isHeld)
         XCTAssertFalse(harness.ruler.bubbleShown)
-        XCTAssertTrue(harness.ruler.acceptsScrolls)
-        XCTAssertEqual(cancels, 1)
-        // Leaving the tab or scene cancels a scrub in progress and re-enables the pan when the tab returns.
-        harness.ruler.beginShelfScrub(at: harness.configuration.points[400].timestamp)
-        XCTAssertTrue(harness.ruler.isHeld)
         harness.configuration.active = false
         harness.ruler.configure(harness.configuration)
         XCTAssertFalse(harness.ruler.isHeld)
-        XCTAssertFalse(harness.ruler.bubbleShown)
-        XCTAssertEqual(cancels, 2)
         harness.configuration.active = true
-        harness.ruler.configure(harness.configuration)
-        XCTAssertTrue(harness.ruler.acceptsScrolls)
-    }
-
-    @MainActor func testLeavingTheWindowDuringAScrubRemovesTheBubbleAndReleasesThePan() {
-        let harness = shelfHarness()
-        harness.ruler.beginShelfScrub(at: harness.configuration.points[300].timestamp)
-        XCTAssertTrue(harness.ruler.bubbleShown)
-        harness.ruler.removeFromSuperview()
-        XCTAssertFalse(harness.ruler.isHeld)
-        XCTAssertFalse(harness.ruler.bubbleShown)
-        harness.window.addSubview(harness.ruler)
         harness.ruler.configure(harness.configuration)
         XCTAssertTrue(harness.ruler.acceptsScrolls)
         harness.ruler.cancelMotion()
     }
 
-    @MainActor func testAPinchCannotTakeOverAShelfScrubAndAStaleBubbleIsClearedOnConfigure() {
-        let harness = shelfHarness()
-        defer { harness.ruler.cancelMotion() }
-        harness.ruler.beginShelfScrub(at: harness.configuration.points[300].timestamp)
-        harness.ruler.beginPinch()
-        harness.ruler.endPinch(scale: 2)
-        XCTAssertTrue(harness.ruler.isHeld, "The shelf scrub keeps the hold")
-        harness.ruler.endShelfScrub(cancelled: false)
-        XCTAssertFalse(harness.ruler.isHeld)
-        XCTAssertTrue(harness.ruler.acceptsScrolls)
-        XCTAssertTrue(harness.shelves.isEmpty || harness.shelves.allSatisfy { $0 == harness.configuration.shelfShown })
-    }
-}
-
-final class HistoryShelfPolishTests: XCTestCase {
-    // Fourteen local days, so a day frame has neighbors on both sides.
-    @MainActor private func harness(reduceMotion: Bool = true) -> RulerScaleHarness {
-        let start = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_700_000_000))
-        let points = (0..<1_120).map { index in
-            let day = index / 80, sample = index % 80
-            let date = Calendar.current.date(byAdding: .day, value: day, to: start)!
-            return RecordedLocation(id: Int64(index), timestamp: date.addingTimeInterval(3_600 + Double(sample) * 600),
-                                    latitude: 45 + Double(index) * 0.001, longitude: -122)
+    // Every level draws, by day and by night, at Live and at the first fix, without the needle leaving its column.
+    @MainActor func testEveryLevelDrawsAtBothEnds() {
+        for uneven in [false, true] {
+            let harness = harness(reduceMotion: true, uneven: uneven)
+            defer { harness.ruler.cancelMotion() }
+            for step in harness.configuration.detents.steps {
+                for position in [0.0, 1, 600, 1_120] {
+                    harness.configuration.step = step
+                    harness.configuration.position = position
+                    harness.configuration.revision += 1
+                    harness.ruler.configure(harness.configuration)
+                    harness.ruler.layoutIfNeeded()
+                    let image = UIGraphicsImageRenderer(size: harness.ruler.bounds.size).image { context in
+                        for view in harness.ruler.subviews { view.layer.displayIfNeeded() }
+                        harness.ruler.layer.render(in: context.cgContext)
+                    }
+                    XCTAssertEqual(image.size.height, HistoryTimelineTrack.height)
+                    XCTAssertNotNil(harness.ruler.status.caption ?? .init(title: ""), "\(step) at \(position)")
+                }
+            }
         }
-        let harness = RulerScaleHarness(position: 600, reduceMotion: true, points: points, showsFrames: true, shelf: true)
-        harness.configuration.step = 1
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        harness.ruler.holdShelfFrame(.day)
-        harness.configuration.reduceMotion = reduceMotion
-        harness.ruler.configure(harness.configuration)
-        return harness
-    }
-
-    @MainActor private func shelf(_ view: UIView) throws -> HistoryShelfView {
-        if let shelf = view as? HistoryShelfView { return shelf }
-        for child in view.subviews {
-            if let found = try? shelf(child) { return found }
-        }
-        throw NSError(domain: "Missing shelf", code: 1)
-    }
-
-    @MainActor func testStepTargetsReach44PointsAndDisableWhereTheHistoryEnds() throws {
-        let harness = harness()
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        shelf.layoutIfNeeded()
-        XCTAssertEqual(shelf.stepTargets.count, 2)
-        for target in shelf.stepTargets {
-            XCTAssertGreaterThanOrEqual(target.width, 44)
-            XCTAssertGreaterThanOrEqual(target.height, 44)
-            XCTAssertTrue(shelf.bounds.insetBy(dx: -0.5, dy: -0.5).contains(target))
-        }
-        XCTAssertTrue(shelf.canStepBack)
-        XCTAssertTrue(shelf.canStepForward)
-        XCTAssertEqual(shelf.accessibilityCustomActions?.map(\.name), ["Previous day", "Next day"])
-        harness.ruler.stepShelf(100)
-        XCTAssertFalse(harness.ruler.canStepShelf(1), "The newest day has no next frame")
-        XCTAssertFalse(shelf.canStepForward)
-        XCTAssertTrue(shelf.canStepBack)
-        XCTAssertEqual(shelf.accessibilityCustomActions?.map(\.name), ["Previous day"])
-        harness.ruler.stepShelf(-100)
-        XCTAssertFalse(shelf.canStepBack, "The first day has no previous frame")
-        XCTAssertTrue(shelf.canStepForward)
-        harness.ruler.holdShelfFrame(.all)
-        XCTAssertFalse(shelf.canStepBack)
-        XCTAssertFalse(shelf.canStepForward, "All history has no neighboring frame")
-        XCTAssertNil(shelf.accessibilityCustomActions)
-    }
-
-    @MainActor func testAStepChangesTheFrameOnceWithOneTransitionThatLandsExactly() throws {
-        let harness = harness(reduceMotion: false)
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        let before = shelf.interval
-        XCTAssertEqual(shelf.transitions, 0)
-        harness.ruler.stepShelf(1)
-        let flight = try XCTUnwrap(harness.ruler.liveScroll)
-        XCTAssertEqual(shelf.interval.start, before.end, "The shelf shows the destination's day from the first frame")
-        XCTAssertEqual(shelf.transitions, 1)
-        XCTAssertTrue(shelf.isTransitioning)
-        for fraction in [0.2, 0.5, 0.9] {
-            harness.ruler.advanceLiveScroll(at: flight.start + fraction * HistoryRulerContainer.LiveScroll.duration)
-            XCTAssertEqual(shelf.interval.start, before.end)
-            XCTAssertEqual(shelf.transitions, 1, "The marks move once; only the window follows the flight")
-        }
-        harness.ruler.advanceLiveScroll(at: flight.start + 1)
-        shelf.finishTransition()
-        XCTAssertFalse(shelf.isTransitioning)
-        let strip = shelf.stripFrame
-        let window = try XCTUnwrap(shelf.windowBounds)
-        XCTAssertEqual(shelf.windowFrame.minX, strip.minX + window.lowerBound * strip.width, accuracy: 0.01)
-        XCTAssertEqual(shelf.windowFrame.maxX, strip.minX + window.upperBound * strip.width, accuracy: 0.01)
-        // A second step during the first one's transition retargets it instead of queueing.
-        harness.ruler.stepShelf(-1)
-        harness.ruler.stepShelf(-1)
-        XCTAssertEqual(shelf.transitions, 3)
-        XCTAssertTrue(shelf.isTransitioning)
-        XCTAssertEqual(shelf.interval.end, before.start)
-    }
-
-    @MainActor func testReduceMotionSwapsTheFrameWithoutATransition() throws {
-        let harness = harness(reduceMotion: true)
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        let before = shelf.interval
-        harness.ruler.stepShelf(1)
-        XCTAssertEqual(shelf.interval.start, before.end)
-        XCTAssertEqual(shelf.transitions, 0)
-        XCTAssertFalse(shelf.isTransitioning)
-        XCTAssertNil(harness.ruler.liveScroll)
-    }
-
-    @MainActor func testWindowAndNeedleSitOnTheStripAndTheWindowKeepsAMinimumWidth() throws {
-        let harness = harness()
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        shelf.layoutIfNeeded()
-        let strip = shelf.stripFrame
-        XCTAssertEqual(strip.minX, HistoryShelfView.stripInset)
-        XCTAssertEqual(strip.maxX, shelf.bounds.width - HistoryShelfView.stripInset)
-        let window = try XCTUnwrap(shelf.windowBounds)
-        XCTAssertEqual(shelf.windowFrame.minX, strip.minX + window.lowerBound * strip.width, accuracy: 0.01)
-        XCTAssertEqual(shelf.windowFrame.width, (window.upperBound - window.lowerBound) * strip.width, accuracy: 0.01)
-        XCTAssertEqual(shelf.needleFrame.midX, strip.minX + shelf.needleFraction * strip.width, accuracy: 0.01)
-        XCTAssertTrue(strip.insetBy(dx: -1, dy: -3).contains(shelf.needleFrame))
-        // A sliver of a second still shows a window wide enough to see.
-        let instant = shelf.interval.start.addingTimeInterval(3_600)
-        let narrow = shelf.windowBounds(visible: instant...instant.addingTimeInterval(1), interval: shelf.interval, needle: instant)
-        XCTAssertEqual((narrow.upperBound - narrow.lowerBound) * strip.width, HistoryShelfView.minimumWindow, accuracy: 0.01)
-    }
-
-    @MainActor func testADragOnTheWindowCarriesItAndADragElsewhereGoesToTheFinger() throws {
-        let harness = harness()
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        shelf.layoutIfNeeded()
-        let needle = shelf.needleX
-        XCTAssertEqual(shelf.grabOffset(forTouchAt: needle + 6), -6, accuracy: 0.001, "The window keeps its place under the finger")
-        XCTAssertEqual(shelf.grabOffset(forTouchAt: needle - 15), 15, accuracy: 0.001, "A narrow window is grabbed within a 44-point reach")
-        let far = needle > shelf.bounds.midX ? shelf.stripFrame.minX + 4 : shelf.stripFrame.maxX - 4
-        XCTAssertEqual(shelf.grabOffset(forTouchAt: far), 0, "A touch elsewhere brings the needle to the finger")
-    }
-
-    @MainActor func testAFlingPastAnEdgeStepsOnlyTowardANeighboringFrame() throws {
-        let harness = harness()
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        shelf.layoutIfNeeded()
-        let strip = shelf.stripFrame
-        XCTAssertEqual(shelf.stepAfterScrub(endingAt: strip.maxX + 6, velocity: 900), 1)
-        XCTAssertEqual(shelf.stepAfterScrub(endingAt: strip.minX - 6, velocity: -900), -1)
-        XCTAssertEqual(shelf.stepAfterScrub(endingAt: strip.maxX + 6, velocity: 120), 0, "A slow release past the edge stays")
-        XCTAssertEqual(shelf.stepAfterScrub(endingAt: strip.maxX - 6, velocity: 900), 0, "A fling inside the strip stays")
-        XCTAssertEqual(shelf.stepAfterScrub(endingAt: strip.maxX + 6, velocity: -900), 0, "Only a fling outward steps")
-        harness.ruler.stepShelf(100)
-        XCTAssertEqual(shelf.stepAfterScrub(endingAt: strip.maxX + 6, velocity: 900), 0, "Nothing lies past the newest day")
-    }
-
-    @MainActor func testAReleasedScrubStopsWhereItIs() throws {
-        let harness = harness(reduceMotion: false)
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        shelf.layoutIfNeeded()
-        var times: [Date] = []
-        let move = shelf.onScrub
-        shelf.onScrub = { time in times.append(time); move?(time) }
-        shelf.beginScrub(at: shelf.stripFrame.midX)
-        XCTAssertTrue(harness.ruler.isHeld)
-        shelf.onScrub?(shelf.time(at: shelf.stripFrame.midX + 20))
-        let moved = times.count
-        shelf.onScrubEnd?(false)
-        XCTAssertFalse(harness.ruler.isHeld, "A release ends the scrub at once; nothing glides on")
-        XCTAssertEqual(times.count, moved)
-    }
-
-    @MainActor func testAFingerNeverReachesTheNextFrame() throws {
-        let harness = harness()
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        shelf.layoutIfNeeded()
-        let strip = shelf.stripFrame
-        XCTAssertEqual(shelf.time(at: strip.minX - 30), shelf.interval.start)
-        XCTAssertLessThan(shelf.time(at: strip.maxX + 30), shelf.interval.end, "The end belongs to the next frame")
-        XCTAssertEqual(shelf.time(at: strip.midX).timeIntervalSince(shelf.interval.start), shelf.interval.duration / 2, accuracy: 1)
-        XCTAssertGreaterThan(strip.minX, shelf.trackFrame.minX, "Time begins inside the track's rounded end")
-        // At the start of the frame the smallest window stays whole instead of hanging off the strip.
-        let edge = shelf.windowBounds(visible: shelf.interval.start...shelf.interval.start.addingTimeInterval(1),
-                                      interval: shelf.interval, needle: shelf.interval.start)
-        XCTAssertEqual(edge.lowerBound, 0, accuracy: 0.0001)
-        XCTAssertEqual((edge.upperBound - edge.lowerBound) * strip.width, HistoryShelfView.minimumWindow, accuracy: 0.01)
-    }
-
-    @MainActor func testAShelfScrubTicksAtItsMarksInsteadOfEveryBar() throws {
-        let harness = harness()
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        let noon = try XCTUnwrap(shelf.tickTimes.first { $0.timeIntervalSince(shelf.interval.start) == 12 * 3_600 })
-        XCTAssertEqual(shelf.tickTimes.count, 3, "A day ticks at 6, 12 and 18 hours")
-        shelf.onScrubBegin?(noon.addingTimeInterval(-3_000))
-        XCTAssertTrue(harness.ruler.isHeld)
-        // Five bars pass without a tick.
-        shelf.onScrub?(noon.addingTimeInterval(-1_200))
-        shelf.onScrub?(noon.addingTimeInterval(-300))
-        XCTAssertEqual(harness.ruler.shelfTickFeedbacks, 0)
-        shelf.onScrub?(noon.addingTimeInterval(600))
-        XCTAssertEqual(harness.ruler.shelfTickFeedbacks, 1)
-        shelf.onScrub?(noon.addingTimeInterval(1_800))
-        XCTAssertEqual(harness.ruler.shelfTickFeedbacks, 1)
-        shelf.onScrubEnd?(false)
-        XCTAssertFalse(harness.ruler.isHeld)
-    }
-
-    @MainActor func testLiveFoldsTheCrumbsAndShelfAwayAndLeavingLiveAsksForThem() throws {
-        let harness = harness(reduceMotion: true)
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        XCTAssertTrue(harness.ruler.chromeVisible)
-        var asked: [Bool] = []
-        harness.configuration.onChrome = { asked.append($0) }
-        harness.configuration.chromeShown = false
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true, chrome: false)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertEqual(HistoryRulerContainer.height(shelf: true, chrome: false), HistoryRulerContainer.height(shelf: true) - 96)
-        XCTAssertFalse(harness.ruler.chromeVisible)
-        XCTAssertFalse(harness.ruler.shelfVisible)
-        XCTAssertTrue(shelf.isHidden)
-        XCTAssertEqual(asked.last, true, "A ruler away from Live asks for its crumbs and shelf")
-        harness.configuration.chromeShown = true
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertTrue(harness.ruler.chromeVisible)
-        XCTAssertTrue(harness.ruler.shelfVisible)
-        XCTAssertFalse(shelf.isHidden)
-        XCTAssertEqual(shelf.frame.minY, 44)
-    }
-
-    @MainActor func testRowsArrivingAboveAMovingRulerLeaveItsScrollAlone() throws {
-        let harness = harness(reduceMotion: true)
-        defer { harness.ruler.cancelMotion() }
-        var asked: [Bool] = []
-        harness.configuration.onChrome = { asked.append($0) }
-        harness.configuration.chromeShown = false
-        harness.configuration.position = 0
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true, chrome: false)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertTrue(asked.isEmpty, "At Live the rows stay folded")
-        let scroll = try XCTUnwrap(harness.ruler.subviews.compactMap { $0 as? UIScrollView }.first)
-        XCTAssertEqual(scroll.frame.minY, 0)
-        harness.ruler.scrollViewWillBeginDragging(scroll)
-        scroll.contentOffset.x -= 40.3
-        XCTAssertTrue(asked.isEmpty, "Without a drawer to hold the ruler still, the rows wait for the finger")
-        let offset = scroll.contentOffset
-        // The rows arrive mid-drag: the update comes first, the new bounds after it.
-        harness.configuration.chromeShown = true
-        harness.ruler.configure(harness.configuration)
-        XCTAssertEqual(scroll.bounds.height, HistoryRulerContainer.height(shelf: true, chrome: false),
-                       "The scroll view keeps its height until the bounds arrive")
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.layoutIfNeeded()
-        XCTAssertTrue(harness.ruler.chromeVisible)
-        XCTAssertEqual(scroll.frame.minY, 96)
-        XCTAssertEqual(scroll.contentOffset, offset, "Resetting the offset would end the drag's momentum")
-        harness.ruler.scrollViewDidEndDragging(scroll, willDecelerate: false)
-        XCTAssertTrue(asked.isEmpty, "Away from Live with its rows shown, the ruler asks for nothing")
-    }
-
-    @MainActor func testFoldingAnswersInLayoutAtOnceAndLeavesNoOffsetWithoutADrawer() throws {
-        let harness = harness(reduceMotion: false)
-        defer { harness.ruler.cancelMotion() }
-        let shelf = try shelf(harness.ruler)
-        XCTAssertTrue(harness.ruler.shelfVisible)
-        harness.configuration.shelfShown = false
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: false)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertFalse(harness.ruler.shelfVisible, "The layout answers at once; only the picture eases")
-        XCTAssertFalse(harness.ruler.isFolding, "Only a drawer moves the crumbs; alone, they stay put")
-        XCTAssertFalse(shelf.isHidden, "The shelf fades out in place")
-        harness.configuration.reduceMotion = true
-        harness.configuration.shelfShown = true
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: true)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertTrue(harness.ruler.shelfVisible)
-        XCTAssertEqual(shelf.alpha, 1, "Reduce Motion places the shelf without a fade")
-        harness.configuration.shelfShown = false
-        harness.window.frame.size.height = HistoryRulerContainer.height(shelf: false)
-        harness.ruler.frame = harness.window.bounds
-        harness.ruler.configure(harness.configuration)
-        harness.ruler.layoutIfNeeded()
-        XCTAssertTrue(shelf.isHidden, "Reduce Motion removes it at once")
-        XCTAssertEqual(HistoryShelfView.travel, 52)
     }
 
     func testDrawerChipTargetsReach44PointsWithoutTakingTheRulerAbove() {

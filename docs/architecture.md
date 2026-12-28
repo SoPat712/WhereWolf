@@ -154,7 +154,7 @@ these rules exist because the obvious alternative failed.
   opens a sheet of every trip grouped by day in Go To's style. A row opens the trip on the Tracker, after
   history loads if needed: the ruler starts at the trip, the replay overview fits only the trip's fixes, and
   the model's `highlightedTrip` span draws red until returning to Live, as a faint band on the ruler under
-  the stop bands and capsules and on the map 4 points wide above the blue, below the marker. Opening one
+  the stays and on the map 4 points wide above the blue, below the marker. Opening one
   slides the drawer's controls over to Tracker (the tab highlight slides with them) instead of the usual
   fade, flies the map out and in along `MapFlight` to fit the trip, and only then draws the red from the
   trip's start to its end over 1.2 seconds. A foreground layer draws it in; the red then moves to MapKit
@@ -174,7 +174,7 @@ these rules exist because the obvious alternative failed.
   to `TripLog`, history or the queue.
   `TripTabPolicy` selects Trip when the scene becomes active during a trip it hasn't shown yet,
   once per trip start, never while active or with setup presented.
-  Tracker starts with a glass history ruler and one compact control row. Live
+  Tracker starts with the timeline and one compact control row. Live
   location details and replay point details default collapsed, with explicit
   show/hide controls. Animate content resizing without fading the timeline.
   Pin the hosting content to its measured height during resizing so controls
@@ -184,110 +184,55 @@ these rules exist because the obvious alternative failed.
   Measure the controls' natural height independently of the pinned host proposal; closing Details must
   retarget the existing spring, including after deferred ruler or server publication.
   Details uses one labeled capsule in both modes.
-  Cards inside the open drawer (the ruler's panel, Details, Recent Trips) sit 16 points in on a 30-point radius
+  Cards inside the open drawer (the timeline, Details, Recent Trips) sit 16 points in on a 30-point radius
   (`DrawerMetrics`), concentric with the drawer's 46-point corners like the tab strip at 15 in on 31. Every
   button in the drawer is 44 points tall (`DrawerMetrics.controlContent` inside small glass buttons), and both
   pages' main buttons read in semibold subheadline: they were 41 and 49 points, so the main button changed size
   as the tabs swapped.
-  The history ruler is 62 points high with a 22-point top label lane. A fixed 44-point breadcrumb row
-  above it names the needle's year › month › week › day, plus All: only levels the history spans (year
-  from 365 days, month from 30, week from 7; the day crumb always, reading Today under a day of history)
-  and only those finer than the cells on screen, rebuilt only when a crumb, level or view frame changes.
-  Week crumbs read “Week 5”: the Monday–Sunday calendar week within the selected month,
-  counting its partial first week as Week 1. Their accessibility labels retain the full date range. Day crumbs stay on one line;
-  the breadcrumb row scrolls horizontally only when its natural width exceeds the available space.
-  Crumbs are a plain trail with chevrons between them; only the view frame, the one the ruler is in, sits
-  on a 28-point pill, and each crumb's target is 44 points tall.
-  While the shelf is visible, the map masks routes outside the view frame's calendar interval, including
-  raw points, downloaded day tracks, arrival ink and trip highlights. All or a hidden shelf clears
-  the mask. Masks preserve source indices and combine with arrival masks; no recorded fixes are removed.
-  Cell, capsule, day-label, trip-band and No-data-band taps fit their clipped stretch toward 92% of
-  the ruler within its scale limits and fit the same route on the map, recapturing its camera.
-  A crumb instead zooms to its frame around the needle (`zoomRuler`): the frame's length takes 92% of the
-  ruler, or the share of it history reaches beside the needle, and the map fits the frame's route until the ruler moves: a drag follows the marker at the
-  scale's own zoom and letting go keeps it. The
-  needle stays where it is, at Live too, so the crumbs keep naming the same week and day and the pill lands
-  on the crumb tapped. Centering the frame moved the needle to its middle: the month's crumb turned Week 4
-  into Week 2, and the part of a week recorded so far fitted as a single day. All takes twice the needle's
-  longer side of history, within the coarsest scale, and the shelf then shows what the ruler cannot.
+  The timeline (`HistoryTimeline`, `HistoryTimelineTrack`) is one card of three rows with one height, at Live and in
+  history alike: the date and the frame buttons (38 points), the track (84) and a line about what is under the needle
+  (34). Everything on the track belongs to a moment and scrolls with it. Nothing is pinned to an edge; the track's ends
+  fade over 14 points instead. The date of the needle and what is there are always readable in the rows around it, so
+  nothing on the track has to hold still to be read. An earlier version put a breadcrumb trail and a second, linear
+  strip above the ruler and folded both away at Live: three scales on screen at once, icons that stuck to the edges,
+  and a drawer that changed height as history began.
+  The date reads Today, a weekday and date, the month for a week or month in view, or the year, and opens Go To, at Live
+  too. The frame buttons are Day, Week, Month, Year and All: only frames the history spans (week from 7 days, month
+  from 30, year from 365; none under a day of history), shortened to letters where the words do not fit. The one lit is
+  the frame the track is in (`HistoryViewFraming`), or the nearest coarser one that has a button. The frame is the finest
+  of day, week, month and year the history spans at least 0.95× the stretch in the track's middle nine tenths (a fit
+  leaves 4% of the width beside its frame, which on the blended axis can hold hours of a neighboring silence), else All.
+  It gives way to a finer one at once but to a coarser one only at 0.8×.
+  While browsing, the map masks routes outside that frame's calendar interval, including raw points, downloaded day
+  tracks, arrival ink and trip highlights. All, Live and a history under three hours clear the mask. Masks preserve
+  source indices and combine with arrival masks; no recorded fixes are removed.
+  A frame button zooms to its frame around the needle (`showTimelineFrame`, `zoomRuler`): the frame's length takes 92% of
+  the track, or the share of it history reaches beside the needle, and the map fits the frame's route until the track
+  moves: a drag follows the marker at the scale's own zoom and letting go keeps it. The needle stays where it is, at Live
+  too. Centering the frame moved the needle to its middle, so a month moved it to another week, and the part of a week
+  recorded so far fitted as a single day. All takes twice the needle's longer side of history, within the coarsest scale.
+  A tap on a stay, bar, date, trip band or gap fits its clipped stretch toward 92% of the track within its scale limits
+  and fits the same route on the map, recapturing its camera. A tap on the open track flies the needle there over 0.45
+  seconds at the scale shown. The flight publishes one destination and explicitly flies the map to its marker,
+  recapturing a freed camera and leaving overview; fit the destination's ruler zoom before the camera flight. The mask's
+  interval changes once, at takeoff, to the destination's, never through the dates between. A new flight retargets from
+  what is on screen, a drag takes back the displayed position, and Reduce Motion lands at once.
+  The rows hear from the track only when what they say changes (`HistoryTimelineStatus`, keyed by day, frame and the
+  stay, gap or bar under the needle), never per frame of motion.
   The ruler draws one of five levels from how wide a day draws (pixels per day = 86,400 × bar spacing /
-  seconds per bar): points, stop capsules, day cells, month cells, year cells. `HistoryRulerLevels`
+  seconds per bar): points, stops, day bars, month bars, year bars. `HistoryRulerLevels`
   derives the boundaries from the frame fits at the ruler's width (D = 0.92 × width): 4.5 D, √(D·D/7),
   √(D/30·D/365) and D/365/2.2 pixels per day, so a day fit lands mid-stops, week and month fits inside
   days, a year fit inside months and All in years. A change needs 4% of a band past the boundary and
-  crossfades over 0.25 seconds of time, the leaving level at half alpha without labels or capsules, so a
+  crossfades over 0.25 seconds of time, the leaving level at half alpha without labels, so a
   fit never sits half-and-half; Reduce Motion swaps. A history under two days never shows day cells, under
   60 days no month cells, under two years no year cells; the ladder still stops at whole history.
-  The shelf (`HistoryShelfView`, 44 points plus an 8-point gap) sits between the crumbs and the ruler at
-  every level. Two frames (`HistoryShelfFraming`) follow the stretch in the ruler's middle nine tenths; a fit
-  leaves 4% of the width beside its frame, which on the blended axis can hold hours of a neighboring silence.
-  The view frame is the finest of day, week, month and year the history spans at least 0.95× that stretch,
-  else All: the crumb's pill and the map's route mask. The shelf frame is the finest at least 2.2× it, so a
-  day in view sits in its week and a week in its month, and a crumb tap only changes the ruler's scale. When a tap
-  also set the shelf's frame, the window covered it and the shelf folded away after every tap. Each frame
-  gives way to a finer one at once but to a coarser one only at 0.8× and 1.9×, and a scrub keeps
-  the shelf frame it began in. At Live the shelf's frame ends now instead of at the calendar's edge
-  (`rollingInterval`: the last 24 hours to the next half hour, 7 days to the next six hours, 30 days to
-  midnight, a year to the month's end), so it holds what was just lived; a calendar day is an empty strip
-  at 12:20 AM and a calendar week on a Monday. It stays while the needle remains inside it, so scrolling
-  back from Live moves the window along one strip, and gives way to calendar frames once the needle leaves
-  it or the frame changes. Marks fall on the calendar's boundaries inside any interval. It draws in plain time inside a rounded track, the step chevrons outside it:
-  an 8-point lane, thick in the place's color where you stayed (stops in a day or week, nights beyond), a
-  thin line where you moved and dashed red where nothing was recorded; recorded trips as a red underline;
-  hour, weekday, week-start, month or year stubs above the lane with 10-point labels; and a blue window over
-  the visible stretch, never under 12 points wide or off the strip. `HistoryShelfLane.placed` lays the bands
-  out in time order so none overlap: a short stay keeps 2 points, neighbors of one place under a point apart
-  join, a hairline separates places and a band squeezed under a point is left out. As separate capsules they
-  overlapped and read as beads at a week's scale. The trip row draws only while it holds at most eight
-  underlines, so a trip per drive from an automation shows in a day and not as dots under a whole week. The marks are drawn once per frame, interval, history and appearance
-  (`HistoryShelfPlate`: the strip in one view, ticks and labels in another); the window and needle are views
-  that only move, so a scrub or flight repaints nothing. A change of frame or interval moves the old marks to
-  where they lie on the new time axis while the new ones arrive from the matching place, over 0.3 seconds:
-  a step slides by one frame, a change of frame zooms about the shared time with the labels crossfading in
-  place, and frames over 12× apart crossfade. A new change retargets from what is on screen; Reduce Motion
-  swaps. The window rides that transition except during a flight, which already carries it.
-  It is the one time-linear surface: a drag that starts on the window (within a 44-point reach) carries it
-  from where it is, a drag elsewhere brings the needle to the finger, both 1:1 in time with the bubble, no
-  snapping and no momentum: a glide after release carried the needle past where the finger left it. A finger reaches no
-  further than the frame's last second, and a vertical drag is left to the drawer. A scrub ticks a selection
-  haptic at the shelf's own marks, never per bar. A fling over 500 points a second off either end of the
-  strip steps a frame that way. A tap flies the needle there over 0.45 seconds at the scale shown. The chevrons are buttons with
-  44-point targets in 36-point columns beside the track; they fly one frame with a selection haptic and
-  disable where the frame already holds the first or newest fix, and in All. VoiceOver treats the shelf as
-  adjustable (an hour in a day, a day in a week or month, 30 days in a year) with Previous/Next frame actions.
-  Shelf navigation publishes one destination and explicitly flies the map to its marker,
-  recapturing a freed camera and leaving overview. Fit the destination's ruler zoom before the camera flight.
-  Precompute the blue window's destination edges on the blended axis, then interpolate its displayed edges
-  with the ruler flight. Switch the shelf's calendar interval once to the destination; never animate route masks
-  through intermediate dates. Repeated arrows advance from the requested destination and retarget from the
-  displayed window; a drag takes back the ruler's displayed position. Reduce Motion lands immediately.
-  At Live the Tracker shows the plain ruler alone: the crumbs and shelf are folded away (`rulerChromeShown`), and the
-  row beneath shows only the blue dot and Live. The moment the needle leaves Live, under the finger and through
-  its momentum, both rows appear at their places above the ruler while the drawer grows up behind them on its
-  bottom edge (`foldChrome`), the time, scale and Live chips fade in and the tracking buttons give way to the
-  playback ones: waiting for the scroll to coast to rest showed them late. The drawer lets that one resize run
-  while the ruler is in use because it holds the ruler still (`anchorsResizeToBottom`); when it cannot (Reduce
-  Motion, scrolling content) the rows wait for the gesture to end. The ruler keeps its scroll offset through the
-  change of layout, so momentum carries on. A drag held against the Live edge has not left Live. Returning folds
-  them away: with the flight when Live is tapped, or once the ruler rests at Live after a drag. The chips and the
-  buttons fade in transactions of their own (`historyChips`, `historyControls`), since an animation in the update
-  that changes the ruler's height would slide them across a layout the drawer places at once. The tracking and
-  playback rows share one place, the leaving row fading out before the arriving one fades in: a slide made the
-  buttons seem to shift, and a crossfade showed both rows' buttons at once; with Details open
-  the buttons wait for the finger, as their pages differ in height. A tap on Details stops a coasting ruler where it is, as a touch on any scrolling view
-  does, so the card opens at once (`stopRuler`; its own `rulerStopRevision`, since the ruler's scroll frames hand the
-  interaction revision straight back). Dragging teaches the rest, so no hint text is
-  shown.
-  While browsing, the shelf hides only when the history is under three hours, so the drawer keeps one height:
-  folding it once the ruler showed all history moved every control beneath it by 52 points, away from the
-  finger that had just tapped All. It folds or unfolds only after gestures, settles, flights and momentum end: the container asks through `onShelf`, `rulerShelfShown` changes the
-  SwiftUI height from 106 to 158 points and the drawer's content measurement springs. Never under a finger.
-  The layout changes at once; the picture follows the drawer. For that one resize the drawer rides its content
-  on its bottom edge (`anchorResizeToBottom`: the host is offset by the height still to travel, per frame in
-  UIKit), so the ruler and every row below it hold still on screen. The crumbs give the reported offset back
-  and stay with the drawer's top, the panel's top edge follows on a 0.2-second curve fitted to the drawer's spring, and the shelf fades in or out of the gap. Reduce Motion, a closed drawer and scrolling
-  content place everything at once.
-  The ruler sits on a flat card like Details and Recent Trips, not glass on glass: the drawer is the one glass
+  The tracking and playback rows share one place, the leaving row fading out before the arriving one fades in: a slide
+  made the buttons seem to shift, and a crossfade showed both rows' buttons at once; with Details open the buttons wait
+  for the finger, as their pages differ in height. A tap on Details stops a coasting ruler where it is, as a touch on any
+  scrolling view does, so the card opens at once (`stopRuler`; its own `rulerStopRevision`, since the ruler's scroll
+  frames hand the interaction revision straight back). Dragging teaches the rest, so no hint text is shown.
+  The timeline sits on a flat card like Details and Recent Trips, not glass on glass: the drawer is the one glass
   layer. Never make it interactive glass, which follows touches across the whole window and took presses from
   menus open above it. Cached
   `HistoryLandmarks` point-index metadata builds on a utility queue, coalescing new
@@ -303,10 +248,8 @@ these rules exist because the obvious alternative failed.
   60 points between labels. Every local midnight on screen keeps its divider, faded where days crowd, and its name
   shortens to one letter before it is left out (`HistoryRulerDayLines`); names that still collide go by weekday, never by distance
   from the left edge. Skipping days by distance swapped the dividers for other days' during a pinch, which read as
-  the ruler zooming the wrong way. Six-hour times prefer noon and leave midnight to the divider. No top-lane label draws cut by an edge: a day, month or year label whose mark has
-  just passed the left edge holds there until it scrolls out, and any other label that does not fit is left out.
-  A day cell or stop capsule cut by an edge keeps its name inside its visible part, or shows none.
-  Stop capsules use the nearest Wi-Fi Place within
+  the ruler zooming the wrong way. Six-hour times prefer noon and leave midnight to the divider.
+  Stays use the nearest Wi-Fi Place within
   `GLWifiPlaceMatchDistance` of the stay center, then a confirmed Dawarich visit overlapping in time
   and within that distance, otherwise gray `mappin` and a duration. Suggested/declined visits and masked
   coordinates never supply names. Place IDs join the refreshed catalog; symbols use the Wi-Fi name rules.
@@ -320,30 +263,33 @@ these rules exist because the obvious alternative failed.
   caches after ruler interaction ends so they cannot reset momentum. For sparse history
   averaging over five minutes per point, a smoothstep over the first 1–2 points/bar opens w from zero so
   Every point stays literal. Silences get the same time share as other intervals; retain every point.
-  Stops are capsules at every level. At the points level the capsule (symbol, Wi-Fi Place or Dawarich visit
-  name, else "Stop · duration") sits in the label lane, centered on the stop even when its fixes are narrower
-  than the text and keeping only its symbol in a capsule where capsules collide; a 3-point band under the
-  plain ticks marks the span, widened from 6 points at 5 minutes to 22 from an hour but only halfway toward a
-  neighbor. At the stops level 28-point capsules at least 24 wide sit on a blue line without overlapping; a name stays
-  on screen while the capsule's visible part has room, so a stay that began before the ruler's left edge is still
-  named; with less room the symbol alone sits inside the visible part, never cut by the edge.
+  At the points and stops levels the lane shows stays of five minutes and more as neutral blocks on a blue line of
+  movement. The place's color is on its icon alone, at the arrival, with the name beside it; a block with no room for
+  both centers the icon, and a narrow one shows a dot. A block is at least 24 points wide, starts after the one before
+  it and is left out under 8 points; the one under the needle is a shade darker, and a held stop darker again. Every
+  point adds one short tick per fix along the lane's lower edge.
   Back-to-back stops at the same Wi-Fi Place, or touching unnamed ones, less than Coverage's gap apart show as
-  one. A silence of at least Coverage's 10-minute gap between stored fixes outside a stop gets a red band and a
-  red "No data" label with its length, including at fine scales; a stop explains its own silences, since a
-  phone that logs only when it moves goes quiet while parked. A green dot and "Started <time, or date>" mark
-  the first stored fix while it is on screen. Day cells show the weekday letter and date, a distance bar
-  scaled by square root to the visible maximum (floor 20 km), up to four visited place colors, the night
-  place's color along the bottom (the stop holding 3 AM), red for a No data day and a dashed outline when not
-  downloaded; month cells the name, distance (floor 80 km), a trip chip and the nights band; year cells the
-  year, distance and trip count with the nights band and a "moved" mark where the night place changes and the
-  new one holds most of two weeks. Trips are the Trip tab's `TripLog` summaries. Cells, distances and night
+  one. A silence of at least Coverage's 10-minute gap between stored fixes outside a stop is a gray dashed line with
+  "No data" and its length beneath, including at fine scales; a stop explains its own silences, since a
+  phone that logs only when it moves goes quiet while parked. Red means a recorded trip and nothing else: a thin line under
+  the lane for each trip of the Trip tab's `TripLog`, while at most eight are in view (an automation that starts a trip per
+  drive would underline everything), and a band behind the opened one. A blue dot and "Started <time, or date>" mark
+  the first stored fix.
+  Days are one bar each, months and years too, as tall as the square root of the distance traveled against the 95th
+  percentile of the whole history, or eight times a median day out if that is less (`HistoryRulerCells.scale`; floors of
+  20 and 80 km), so a bar keeps its height while the track scrolls and one flight flattens neither a year nor a week. The bar under the needle is solid, a day not downloaded is
+  paler, and a small break near a bar's foot says time is missing from that day. Every day has a label while there is
+  room for one, else each week's first day; the first of a month reads as its month. A short mark shows where the night
+  place (the stop holding 3 AM) changes and the new one holds most of two weeks.
+  The line beneath names what the needle is on: a stay with its times, or since when at Live while tracking is on; the
+  place last left; Moving, or Trip inside a recorded one, with the places either side; No data, a flight's route or a
+  day's download state; and for a bar the distance, the number of trips, the named places of a day, nights away and a
+  move of home for longer ones, and whether time is missing. Cells, distances and night
   places build with the landmarks off the main thread from a corrected-distance prefix; nothing is computed
-  per frame from points. With no points the ruler draws faint ticks and "No history yet" without a needle,
-  and the crumb reads Today. Keep every stored point.
+  per frame from points. With no points the track shows "No history yet" without a needle. Keep every stored point.
   The buttons beside Play jump to the previous/next arrival or departure through the
   existing selection path; disable at the ends and name the target for VoiceOver.
-  The time beneath the ruler opens the native Go To sheet while browsing; Live keeps
-  its plain label. Go To is a glass Settings sheet with medium/large detents and a month calendar,
+  Go To is a glass Settings sheet with medium/large detents and a month calendar,
   bounded by the first history day and today. Distance dots mark days; today and the viewed day are distinct.
   `HistoryDaySummaryProvider` supplies cached totals; phone totals build with landmarks from the shared
   journey distances. Not downloaded days stay selectable, with dashed rings and Go disabled until loaded.
@@ -361,20 +307,20 @@ these rules exist because the obvious alternative failed.
   Release projects velocity by 0.12 seconds, at most one extra step, then settles in
   log space over 0.22 seconds before committing once. Pinches and settles have no
   haptics; a new pinch takes over the displayed scale, while other interactions
-  finish the settle first. The pinch bubble names the nearest step without animation.
+  finish the settle first. A pinch has no bubble: the frame buttons and the time on the needle follow it.
   Bar spacing (12–18), heights, width and bottom grow with log(points per bar) / log(coarsest),
   with zero coarseness for a one-step ladder. Evaluate geometry continuously in UIKit;
-  menu and VoiceOver changes commit immediately and ease density over 0.22 seconds.
+  frame-button and VoiceOver changes commit immediately and ease density over 0.22 seconds.
   Reduce Motion jumps to the settled scale. One-finger scrolling and momentum use
   the committed scale; ticks move with the finger 1:1. A 0.35-second hold scrubs at
   that scale; vertical travel does nothing. Hold and pinch are exclusive; the scroll pan takes one touch.
   Stop held motion on release and cancel interactions when the tab, scene or ruler
-  interaction revision changes. Hold and pinch show a Liquid Glass time/scale bubble
-  with primary text (blur material before iOS 26), centered eight points above the
+  interaction revision changes. A hold shows a Liquid Glass bubble with the time
+  in primary text (blur material before iOS 26), centered eight points above the
   drawer's `wherewolf.panel.sheet` view and below the top safe area; fall back to
-  above the ruler if absent. The capsule, bubble and menu derive a bar's time from the history's average
-  time per point, oldest to newest fix, so they change only with the scale (≈, since a bar on a drive is
-  shorter and one across a stop longer), or from retention time before points load. Remove the window
+  above the ruler if absent. VoiceOver names the scale by the history's average
+  time per point, oldest to newest fix, so it changes only with the scale, or by retention time before points load.
+  Remove the window
   bubble on release or cancellation without changing drawer height. The normalized Blend axis keeps that
   average estimate; at pure time it is exact between stored fixes. Reaching Live clamps at zero
   without ending a drag or hold; return to Live when the finger lifts there, or as soon as
@@ -401,22 +347,14 @@ these rules exist because the obvious alternative failed.
   Only held scrubbing coarser than one point per bar snaps within six screen points
   of a stop boundary. Hold the exact index until the finger moves over ten points,
   then rebase at the current finger without a jump. Give each snap a selection haptic;
-  its bubble adds the colored stop symbol and arrival/departure event above the scale.
-  Ordinary drags, inertia and pinches never snap. The 28-point row under the ruler
-  keeps a blue dot and Live at Live, and while browsing the time, a scale chip that drops "per bar" before a
-  chip is squeezed, and a blue Live chip. The time chip
-  leaves out the year while it is the current one. The chips share `DrawerChip` in `GlassStyle.swift`:
-  24-point capsules whose targets reach 44 points, at most 4 into the ruler and the rest into the padding below.
-  The scale chip opens a native Menu headed One bar covers: Every point,
-  1 minute, 5 minutes, 15 minutes, 1 hour, 6 hours, 1 day, 1 week and 1 month where the ladder reaches them,
-  and Whole history. Frame fits and menu choices may use a continuous scale between detents. A duration sets
-  the scale at which one bar covers it by the chip's estimate, a duration finer than a point joining Every
-  point, so the chip then reads what the menu named; snapping to the nearest step read 1 hour as 44 minutes or
-  1.4 hours. Drop later entries that share a detent with an earlier one and check the nearest entry. Menu changes
-  anchor the needle; the chip stays usable while the ruler moves, and a choice made during a drag or coast stops the ruler where it is first. VoiceOver's
+  its bubble adds the colored stop symbol and arrival/departure event.
+  Ordinary drags, inertia and pinches never snap. The blue Live chip shares `DrawerChip` in `GlassStyle.swift` with the
+  drawer's others: 24-point capsules whose targets reach 44 points, at most 4 into the row above and the rest into the
+  padding below. Frame fits may use a continuous scale between detents, and one chosen during a drag or coast stops the
+  track where it is first. VoiceOver's
   value names a containing stop and its arrival and the level shown; keep its
-  one-point increment/decrement, add Finer Scale, Coarser Scale and the crumbs' fit actions, and
-  announce scale changes. Crumbs are buttons; capsules and cells are fit elements like day labels. Hold and pinch use cached payloads; release loads the
+  one-point increment/decrement, add Finer Scale, Coarser Scale and Previous/Next for the frame in view, and
+  announce scale changes. Stays, bars and gaps are fit elements like day labels. Hold and pinch use cached payloads; release loads the
   final selection once. Retain every stored route point.
   A Tracker replay hold or pinch recaptures a manually moved camera, preserving
   overview mode. Tracker point following uses the persistent ruler scale at Live and during
@@ -432,7 +370,7 @@ these rules exist because the obvious alternative failed.
   Live motion and heading still own centering and rotation; scale changes only distance.
   Pinches and settles send continuous scale through
   a non-observed UIKit channel; interpolate neighboring step distances in log space,
-  fitting each step once per anchored gesture. Menu and VoiceOver changes ease map
+  fitting each step once per anchored gesture. Frame-button and VoiceOver changes ease map
   zoom in log space over 0.3 seconds. Release and gesture cancellation retain it.
   Keep `rulerZoom` separate from gesture-only `rulerHold`, payload gating and interaction
   deferrals. Do not write the saved follow distance or outer SwiftUI camera while
@@ -466,8 +404,8 @@ these rules exist because the obvious alternative failed.
   smoothing; normal release settles exactly within 350 ms. Playback keeps its existing frame channel.
   `-WhereWolfHistoryPreview phone -WhereWolfMotionTour scrub` measures uneven scrub input on the
   offline native map fixture without accessing services or changing stored history.
-  The `shelf` tour measures forward/backward shelf arrows across the fixture's sparse evening route, then a
-  shelf scrub, a fold and an unfold.
+  The `timeline` tour measures flights a day forward and back across the fixture's sparse evening route, then the frame
+  buttons in history and at Live.
   Shared glass helpers, drawer header/card styles, and
   settings icons live in `GlassStyle.swift`. `TipJarView` presents SoPat712's five existing
   one-time in-app tips through StoreKit 2 (the monthly and yearly ones are retired; their renewals still
@@ -564,8 +502,8 @@ these rules exist because the obvious alternative failed.
   real fixes for camera windows and playback. Window publications coalesce before utility projection and
   publish after interaction/playback, preserving needle time and seconds per bar; year/month labels outrank days.
   Missing windows keep time anchors and break route geometry; missing days show
-  Loading, On Dawarich (when the day's totals say the server has points) or Not downloaded, never phone No data. The
-  shelf dots its line and draws the server's stops paler over days on the server alone, with a cloud where it fits. A day's server visits stay on the ruler as its stops until its
+  Loading, On Dawarich (when the day's totals say the server has points) or Not downloaded, never phone No data:
+  a pale block holding those words, or the server's own stops, paler, where it has sent them. A day's server visits stay on the ruler as its stops until its
   downloaded windows cover them, and only then give way to the stays found in its points: the first pages hold a
   few hours, and replacing every visit with them emptied the day's stops until the last page. A day reads Loading from the moment a points-level demand wants it,
   not from its first page, and Not downloaded again while a failed request waits out its retry. Day-scale playback drops to Every point.
@@ -606,9 +544,9 @@ these rules exist because the obvious alternative failed.
   flights wait. A silence of Coverage's gap is a flight's when the flight covers more than half of it or the gap lies
   within the flight padded by an hour each side (`HistoryFlightMatcher`): the ruler draws it blue with an airplane and
   "AAA → BBB · 19h" (IATA codes from a bundled table of OurAirports' scheduled airports, since Dawarich
-  passes AirTrail's ICAO ones; unknown codes stay ICAO), the shelf dashes it blue under an airplane and the route where it fits, VoiceOver names the flight and a day whose only silences are flights is
-  not red. Before the phone's history only such flight silences between two downloaded fixes show. The map draws each
-  flight whose window meets the replay route's span and the shelf's interval as its own overlay beneath the route:
+  passes AirTrail's ICAO ones; unknown codes stay ICAO), VoiceOver names the flight and a day whose only silences are flights is
+  not broken. Before the phone's history only such flight silences between two downloaded fixes show. The map draws each
+  flight whose window meets the replay route's span and the interval in view as its own overlay beneath the route:
   `MKGeodesicPolyline` between two airports, `MKPolyline` through a recorded track, dashed 6/5 blue at 2.5 points.
   A flight's silence joins the route's breaks beside windows still to load, kept apart as `flightEdges` (a window
   still to load wins): the line stays broken across both, since a straight line through the air crossed the arc.

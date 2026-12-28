@@ -25,7 +25,7 @@ struct HistoryPreviewView: View {
     }
 
     private var scrubTour: Bool { UserDefaults.standard.string(forKey: "WhereWolfMotionTour") == "scrub" }
-    private var shelfTour: Bool { UserDefaults.standard.string(forKey: "WhereWolfMotionTour") == "shelf" }
+    private var timelineTour: Bool { UserDefaults.standard.string(forKey: "WhereWolfMotionTour") == "timeline" }
     private var rollUpTour: Bool { session.configuration.opening == .rollup }
     // An invented live location beside the fixture's home, where the roll lands.
     private static let previewLive = ReplayCoordinate(HistoryPreviewFixture.coordinate(east: 40, north: 25))
@@ -49,10 +49,9 @@ struct HistoryPreviewView: View {
                 await session.prepare()
                 await runRouteTour()
                 await runScrubTour()
-                await runShelfTour()
+                await runTimelineTour()
                 await runRollUpTour()
-                await showShelfFrame()
-                await fitCrumb()
+                await showFrame()
             }
             .onChange(of: session.ready) { _, _ in updateConsumer() }
             .onChange(of: session.history.rollUpLiveRequest) { _, _ in previewReturnToLive() }
@@ -61,9 +60,9 @@ struct HistoryPreviewView: View {
     }
 
     @ViewBuilder private var previewMap: some View {
-        if routesTour || scrubTour || shelfTour || rollUpTour {
+        if routesTour || scrubTour || timelineTour || rollUpTour {
             let history = session.history
-            let follows = scrubTour || shelfTour || rollUpTour
+            let follows = scrubTour || timelineTour || rollUpTour
             NativeMapSurface(position: rollUpTour && !history.isBrowsing
                 ? .camera(MapCamera(centerCoordinate: Self.previewLive.coordinate, distance: 2_000))
                 : .camera(MapCamera(centerCoordinate: HistoryPreviewFixture.coordinate(east: 0, north: 0), distance: 70_000)),
@@ -78,7 +77,7 @@ struct HistoryPreviewView: View {
                 replayFollowing: follows,
                 replayFollowDistance: follows ? 2_000 : nil, replayOverview: rollUpTour && rollUpOverview,
                 replayHighlight: history.highlightedRange, replayFitRange: history.highlightedFitRange,
-                rulerZoom: shelfTour ? history.rulerZoom : nil, replayPoseChannel: history.poseChannel,
+                rulerZoom: timelineTour ? history.rulerZoom : nil, replayPoseChannel: history.poseChannel,
                 replayCameraAction: rollUpCameraAction,
                 replayNavigationAction: history.rulerNavigationRevision, selected: history.mapPose?.coordinate.coordinate,
                 selectedTitle: "Invented recorded point", scenePhase: scenePhase, pageActive: selection < 2,
@@ -192,32 +191,8 @@ struct HistoryPreviewView: View {
         recorder.report("done")
     }
 
-    // `-WhereWolfHistoryPreviewShelf day|week|month|year|all` holds the shelf at that frame for renders.
-    private func showShelfFrame() async {
-        let arguments = ProcessInfo.processInfo.arguments
-        guard let index = arguments.firstIndex(of: "-WhereWolfHistoryPreviewShelf"), arguments.indices.contains(index + 1),
-              let frame = HistoryRulerFrame.allCases.first(where: { $0.rawValue.lowercased() == arguments[index + 1] }) else { return }
-        let history = session.history, calendar = session.fixture.calendar
-        let day = calendar.date(byAdding: .day, value: session.configuration.source == .dawarich ? -8 : -2, to: session.fixture.now)!
-        history.scrub(to: calendar.date(bySettingHour: 19, minute: 30, second: 0, of: day)!)
-        history.setRulerStep(1)
-        history.setRulerShelf(true)
-        func findRuler(_ view: UIView) -> HistoryRulerContainer? {
-            if let ruler = view as? HistoryRulerContainer, ruler.acceptsScrolls { return ruler }
-            return view.subviews.lazy.compactMap { findRuler($0) }.first
-        }
-        for _ in 0..<40 {
-            try? await Task.sleep(for: .milliseconds(100))
-            if let window = drawerGeometry.readMap?()?.window ?? UIApplication.shared.connectedScenes
-                .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first, let ruler = findRuler(window), ruler.shelfVisible {
-                ruler.holdShelfFrame(frame)
-                return
-            }
-        }
-    }
-
-    // `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that crumb, to render a fitted ruler with its shelf.
-    private func fitCrumb() async {
+    // `-WhereWolfHistoryPreviewFit day|week|month|year|all` taps that frame button.
+    private func showFrame() async {
         let arguments = ProcessInfo.processInfo.arguments
         guard let index = arguments.firstIndex(of: "-WhereWolfHistoryPreviewFit"), arguments.indices.contains(index + 1),
               let frame = HistoryRulerFrame.allCases.first(where: { $0.rawValue.lowercased() == arguments[index + 1] }) else { return }
@@ -227,98 +202,66 @@ struct HistoryPreviewView: View {
         let day = calendar.date(byAdding: .day, value: back, to: session.fixture.now)!
         history.scrub(to: calendar.date(bySettingHour: 14, minute: 30, second: 0, of: day)!)
         history.setRulerStep(1)
-        func findRuler(_ view: UIView) -> HistoryRulerContainer? {
-            if let ruler = view as? HistoryRulerContainer, ruler.acceptsScrolls { return ruler }
-            return view.subviews.lazy.compactMap { findRuler($0) }.first
-        }
-        for _ in 0..<40 {
-            try? await Task.sleep(for: .milliseconds(100))
-            if let window = drawerGeometry.readMap?()?.window ?? UIApplication.shared.connectedScenes
-                .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first, let ruler = findRuler(window), ruler.crumbTitles.count > 1 {
-                _ = ruler.fitFrame(frame)
-                return
-            }
-        }
+        guard await findRuler() != nil else { return }
+        history.showTimelineFrame(frame)
     }
 
-    private func runShelfTour() async {
-        guard shelfTour, !routeTourStarted else { return }
+    private func findRuler() async -> HistoryRulerContainer? {
+        func find(_ view: UIView) -> HistoryRulerContainer? {
+            if let ruler = view as? HistoryRulerContainer, ruler.acceptsScrolls { return ruler }
+            return view.subviews.lazy.compactMap { find($0) }.first
+        }
+        for _ in 0..<40 {
+            if let window = drawerGeometry.readMap?()?.window ?? UIApplication.shared.connectedScenes
+                .compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first, let ruler = find(window) { return ruler }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
+
+    private func runTimelineTour() async {
+        guard timelineTour, !routeTourStarted else { return }
         routeTourStarted = true
-        let recorder = MotionTourRecorder("shelf")
+        let recorder = MotionTourRecorder("timeline")
         let history = session.history
         let calendar = session.fixture.calendar
         let day = calendar.date(byAdding: .day, value: -2, to: session.fixture.now)!
         history.scrub(to: calendar.date(bySettingHour: 19, minute: 30, second: 0, of: day)!)
         history.setRulerStep(1)
-        history.setRulerShelf(true)
-        await recorder.step("shelf warmup", 3) {}
-        func findRuler(_ view: UIView) -> HistoryRulerContainer? {
-            if let ruler = view as? HistoryRulerContainer, ruler.acceptsScrolls { return ruler }
-            return view.subviews.lazy.compactMap { findRuler($0) }.first
-        }
-        guard let window = drawerGeometry.readMap?()?.window, let ruler = findRuler(window), ruler.shelfVisible else {
-            recorder.report("failed missing shelf"); return
-        }
-        let steps: [(StaticString, Int)] = [("shelf forward", 1), ("shelf backward", -1),
-                                          ("shelf forward again", 1), ("shelf backward again", -1)]
+        await recorder.step("timeline warmup", 3) {}
+        guard let ruler = await findRuler() else { recorder.report("failed missing timeline"); return }
+        let steps: [(StaticString, Int)] = [("day forward", 1), ("day backward", -1), ("day forward again", 1), ("day backward again", -1)]
         for (name, direction) in steps {
             var destination: Double?
             let source = ruler.anchoredPosition
             await recorder.step(name, 1.5) {
-                ruler.stepShelf(direction)
+                ruler.step(direction)
                 destination = ruler.liveScroll?.to
             }
             guard let destination, abs(destination - source) > 0.01,
                   ruler.liveScroll == nil, abs(ruler.anchoredPosition - destination) < 0.001 else {
-                recorder.report("failed shelf flight from=\(source) to=\(String(describing: destination)) at=\(ruler.anchoredPosition)")
+                recorder.report("failed flight from=\(source) to=\(String(describing: destination)) at=\(ruler.anchoredPosition)")
                 return
             }
             recorder.report("\(name) landed from=\(source) to=\(destination)")
         }
-        func findShelf(_ view: UIView) -> HistoryShelfView? {
-            if let shelf = view as? HistoryShelfView { return shelf }
-            return view.subviews.lazy.compactMap { findShelf($0) }.first
-        }
-        if let shelf = findShelf(ruler) {
-            let interval = shelf.interval
-            var scrubTask: Task<Void, Never>?
-            await recorder.step("shelf scrub", 4) {
-                scrubTask = Task { @MainActor in
-                    shelf.onScrubBegin?(interval.start.addingTimeInterval(interval.duration * 0.5))
-                    for tick in 0..<180 {
-                        if Task.isCancelled { break }
-                        let fraction = 0.5 + 0.4 * sin(Double(tick) / 22)
-                        shelf.onScrub?(interval.start.addingTimeInterval(interval.duration * fraction))
-                        try? await Task.sleep(for: .milliseconds(16))
-                    }
-                    shelf.onScrubEnd?(false)
-                }
-            }
-            await scrubTask?.value
-        }
-        // A crumb changes the scale around the needle; the needle's time and the crumbs' names must not move.
+        // A frame button changes the scale around the needle; the needle's time must not move.
         func state() -> String {
             let needle = history.isBrowsing ? history.rulerTime.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? "none" : "Live"
-            return "needle=\(needle) crumbs=\(ruler.crumbTitles.joined(separator: ">")) pill=\(ruler.selectedCrumbTitle ?? "none") "
-                + "shelf=\(ruler.shelfVisible ? ruler.shelfFrameShown.rawValue : "hidden")"
+            let status = history.timelineStatus
+            return "needle=\(needle) title=\(status.title) frame=\(status.frame.rawValue) caption=\(status.caption?.title ?? "none")"
         }
-        recorder.report("crumbs before \(state())")
-        for frame in [HistoryRulerFrame.day, .week, .day] {
-            var fitted = false
-            await recorder.step("crumb fit", 1.6) { fitted = ruler.fitFrame(frame) }
-            recorder.report("crumb fit \(frame.rawValue) fitted=\(fitted) \(state())")
+        recorder.report("frames before \(state())")
+        for frame in [HistoryRulerFrame.week, .month, .day] {
+            await recorder.step("frame", 1.6) { history.showTimelineFrame(frame) }
+            recorder.report("frame \(frame.rawValue) \(state())")
         }
         await recorder.step("to live", 1.6) { history.returnToLive() }
         recorder.report("at live \(state())")
         for frame in [HistoryRulerFrame.week, .day] {
-            var fitted = false
-            await recorder.step("crumb at live", 1.6) { fitted = ruler.fitFrame(frame) }
-            recorder.report("crumb at live \(frame.rawValue) fitted=\(fitted) \(state())")
+            await recorder.step("frame at live", 1.6) { history.showTimelineFrame(frame) }
+            recorder.report("frame at live \(frame.rawValue) \(state())")
         }
-        await recorder.step("shelf fold", 1.5) { history.setRulerStep(history.rulerDetents.steps[0]) }
-        recorder.report("shelf fold shown=\(ruler.shelfVisible)")
-        await recorder.step("shelf unfold", 1.5) { history.setRulerStep(1) }
-        recorder.report("shelf unfold shown=\(ruler.shelfVisible)")
         recorder.report("done")
     }
 

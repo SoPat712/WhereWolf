@@ -56,7 +56,7 @@ struct HistorySettingsView: View {
             }
 
             Section {
-                Label("Hold the ruler, then drag", systemImage: "hand.draw")
+                Label("Hold the timeline, then drag", systemImage: "hand.draw")
                 Text("A time bubble appears during coarse scrolling. Release to stop, then drag normally for a precise time.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
