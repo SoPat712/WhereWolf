@@ -568,6 +568,8 @@ final class ReplayRouteGeometry {
     /// The breaks a flight explains. The line stays broken there, but the marker flies the great circle.
     let flightEdges: IndexSet
     private let directions: [CGVector?]
+    /// What a fit of the whole route needs of it.
+    private(set) lazy var outline = ReplayOverviewFit.outline(coordinates)
 
     init(points: [RecordedLocation], stays: [ReplayStay] = [], breaks: IndexSet = [], flightEdges: IndexSet = []) {
         coordinates = points.map(\.coordinate)

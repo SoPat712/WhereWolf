@@ -792,7 +792,10 @@ these rules exist because the obvious alternative failed.
   holds only that fix); restarting at the oldest stored fix jumped up to a week back. Overview persists during scrubbing and playback;
   preserve the point-following zoom when toggling back.
   After manual map gestures, the location button first chooses the closer point
-  or trail zoom; once anchored it toggles between them. Send explicit camera
+  or trail zoom; once anchored it toggles between them. It asks for the trail's zoom on every screen update, so that
+  answer stays cheap: the trail is the stretch the timeline shows, also on a freed map, not every loaded fix; the fit
+  projects only the route's outline (`ReplayOverviewFit.outline`); it is kept until the stretch or viewport changes,
+  including the answer that no camera fits; and it does not change while a finger moves the map. Send explicit camera
   animation requests across the separate map host, keep playback from cancelling
   that transition, and honor Reduce Motion. `MapCameraTransition` drives the full
   move with a one-second display link, logarithmic zoom and coordinated panning.

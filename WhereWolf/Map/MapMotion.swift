@@ -59,8 +59,32 @@ enum ReplayOverviewFit {
 
     @MainActor static func releaseProjection() { projectionMap = nil }
 
+    // The projection keeps straight lines straight, so the corners of the smallest convex shape around the fixes
+    // bound all of them on the screen. Fitting projects every vertex up to 24 times; years of history have a
+    // few dozen corners.
+    static func outline(_ coordinates: [CLLocationCoordinate2D]) -> [CLLocationCoordinate2D] {
+        guard coordinates.count > 32 else { return coordinates }
+        var points = coordinates.map(MKMapPoint.init)
+        guard points.allSatisfy({ $0.x.isFinite && $0.y.isFinite }) else { return coordinates }
+        points.sort { ($0.x, $0.y) < ($1.x, $1.y) }
+        func half(_ points: some Sequence<MKMapPoint>) -> [MKMapPoint] {
+            var hull: [MKMapPoint] = []
+            for point in points {
+                while hull.count > 1 {
+                    let a = hull[hull.count - 2], b = hull[hull.count - 1]
+                    guard (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x) <= 0 else { break }
+                    hull.removeLast()
+                }
+                hull.append(point)
+            }
+            return hull
+        }
+        return (half(points).dropLast() + half(points.reversed()).dropLast()).map(\.coordinate)
+    }
+
     @MainActor static func camera(for coordinates: [CLLocationCoordinate2D], on map: MKMapView,
                                   clearRect: CGRect) -> MapCamera? {
+        let coordinates = outline(coordinates)
         guard !coordinates.isEmpty, clearRect.width > 1, clearRect.height > 1,
               map.bounds.width > 0, map.bounds.height > 0 else { return nil }
         let points = coordinates.map(MKMapPoint.init)

@@ -537,7 +537,7 @@ struct NativeMapSurface: UIViewRepresentable {
     }
 
     @MainActor static func replayOverviewDistance(on map: MKMapView) -> CLLocationDistance? {
-        (map.delegate as? Coordinator)?.replayOverviewCamera(on: map)?.distance
+        (map.delegate as? Coordinator)?.replayOverviewDistance(on: map)
     }
 
     // A roll reads at city scale or closer: its fixes and the live location fit the clear area within 40 km.
@@ -706,7 +706,8 @@ struct NativeMapSurface: UIViewRepresentable {
         private var replayCoverageGeneration = 0
         private var overviewFit: (route: ObjectIdentifier, highlight: ClosedRange<Int>?, rollUp: Int?, bounds: CGRect,
                                   clear: CGRect, heading: CLLocationDirection, pitch: CGFloat, type: MKMapType,
-                                  camera: MapCamera)?
+                                  camera: MapCamera?)?
+        private(set) var overviewFitCount = 0
         // The roll's fit has landed; it starts once MapKit has fully drawn a render under way or begun since.
         private var rollUpRenderWait: (id: Int, began: Bool, work: DispatchWorkItem)?
         private var mapRendering = false
@@ -2419,6 +2420,13 @@ struct NativeMapSurface: UIViewRepresentable {
             }
         }
 
+        // The location button asks on every screen update. Two fingers change the heading and pitch with each
+        // frame, so while a finger moves the map the last answer stands.
+        fileprivate func replayOverviewDistance(on map: MKMapView) -> CLLocationDistance? {
+            if interacting, let overviewFit { return overviewFit.camera?.distance }
+            return replayOverviewCamera(on: map)?.distance
+        }
+
         fileprivate func replayOverviewCamera(on map: MKMapView) -> MapCamera? {
             guard let route = replayRoute else { return nil }
             let identity = parent.replayFrame.map(ObjectIdentifier.init) ?? ObjectIdentifier(route)
@@ -2432,8 +2440,11 @@ struct NativeMapSurface: UIViewRepresentable {
                fit.pitch == map.camera.pitch, fit.type == map.mapType { return fit.camera }
             // A roll fits its stretch and the live location it ends at; an opened trip fits only its own fixes.
             let coordinates = roll.map { Array(route.coordinates[$0.plan.range]) + ($0.live.map { [$0.coordinate] } ?? []) }
-                ?? highlight.map { Array(route.coordinates[$0]) } ?? parent.replayFrame?.coordinates ?? route.coordinates
-            guard let camera = ReplayOverviewFit.camera(for: coordinates, on: map, clearRect: clear) else { return nil }
+                ?? highlight.map { Array(route.coordinates[$0]) } ?? parent.replayFrame?.coordinates ?? route.outline
+            // A stretch too wide for any camera is remembered too: trying 24 cameras again for every screen update
+            // held the main thread for as long as the map was in use.
+            let camera = ReplayOverviewFit.camera(for: coordinates, on: map, clearRect: clear)
+            overviewFitCount += 1
             overviewFit = (identity, highlight, roll?.id, map.bounds, clear, map.camera.heading, map.camera.pitch,
                            map.mapType, camera)
             return camera

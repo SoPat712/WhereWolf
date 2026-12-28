@@ -332,6 +332,43 @@ final class ReplayRouteRendererTests: XCTestCase {
         XCTAssertEqual(map.camera.centerCoordinateDistance, 2_000, accuracy: 20, "Leaving the scale still restores the zoom")
     }
 
+    // The location button asks this on every screen update, also while the map moves.
+    func testTheLocationButtonAsksAboutTheShownStretchAndRemembersTheAnswer() throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        func day(_ id: Int, _ offset: Double, _ latitude: Double, _ longitude: Double) -> [RecordedLocation] {
+            (0..<100).map {
+                RecordedLocation(id: Int64(id + $0), timestamp: start.addingTimeInterval(offset + Double($0 * 60)),
+                    latitude: latitude + Double($0) / 1_000, longitude: longitude)
+            }
+        }
+        let shown = day(0, 0, 48.8, 2.35), today = day(1_000, 86_400 * 900, -33.9, -122.7)
+        let frame = try XCTUnwrap(ReplayHistoryFrame(points: shown + today, tracks: nil,
+            range: start...start.addingTimeInterval(86_400), calendar: Calendar(identifier: .gregorian)))
+        for (name, frame) in [("a day", frame), ("everything loaded", nil)] {
+            var surface = NativeMapSurface(position: .camera(MapCamera(centerCoordinate: shown[50].coordinate, distance: 4_000)),
+                mapType: .standard, coordinates: [], replayRoute: ReplayRouteGeometry(points: shown + today), replayPosition: 50,
+                replayFrame: frame, replayActive: true, replayFollowing: false,
+                selected: shown[50].coordinate, selectedTitle: "Recorded point", scenePhase: .active, pageActive: true,
+                onCameraChange: { _, _ in }, onInteraction: {})
+            let coordinator = NativeMapSurface.Coordinator(surface)
+            let map = MKMapView(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            coordinator.map = map
+            map.delegate = coordinator
+            defer { NativeMapSurface.dismantleUIView(map, coordinator: coordinator) }
+            coordinator.update(surface, animated: false)
+            let trail = NativeMapSurface.replayOverviewDistance(on: map), fits = coordinator.overviewFitCount
+            XCTAssertEqual(fits, 1, name)
+            if frame == nil { XCTAssertNil(trail, "Two sides of the globe fit no camera") }
+            else { XCTAssertLessThan(try XCTUnwrap(trail), 100_000, "The day, not every loaded fix") }
+            for _ in 0..<20 {
+                surface.replayPosition += 1
+                coordinator.update(surface, animated: false)
+                XCTAssertEqual(NativeMapSurface.replayOverviewDistance(on: map), trail, name)
+            }
+            XCTAssertEqual(coordinator.overviewFitCount, fits, "Nothing about the stretch changed: \(name)")
+        }
+    }
+
     func testHistoryArrivingUnderAWaitingMarkerMovesTheMapToIt() {
         let values = coordinates(count: 50), start = Date(timeIntervalSince1970: 1_700_000_000)
         let points = values.enumerated().map {

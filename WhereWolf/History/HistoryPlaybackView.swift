@@ -610,8 +610,10 @@ final class HistoryPlaybackModel {
             guard !operation.isCancelled else { return }
             let payloads = Dictionary((server + queued).compactMap { point in point.payload.map { (point.location.id, $0) } },
                 uniquingKeysWith: { _, new in new })
-            let result = ServerResult(points: merged, landmarks: landmarks, timeline: timeline,
-                geometry: ReplayRouteGeometry(points: merged, stays: timeline.stays, breaks: breaks, flightEdges: flown),
+            let geometry = ReplayRouteGeometry(points: merged, stays: timeline.stays, breaks: breaks, flightEdges: flown)
+            // Made here so that the map does not sort years of fixes on the main thread.
+            _ = geometry.outline
+            let result = ServerResult(points: merged, landmarks: landmarks, timeline: timeline, geometry: geometry,
                 liveGeometry: LiveRulerGeometry(points: merged), ruler: ruler,
                 rulerLandmarks: rulerLandmarks, payloads: payloads, summaries: summaries,
                 tracks: snapshot.firstDay == nil ? nil : ReplayDayTracks(segments: tracks, preferredDays: Set(tracks.keys)),

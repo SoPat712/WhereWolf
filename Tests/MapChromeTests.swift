@@ -370,6 +370,30 @@ final class MapChromeTests: XCTestCase {
         }
     }
 
+    func testTheOutlineOfALongTrailFitsAllOfIt() async throws {
+        let trail = (0..<20_000).map { index -> CLLocationCoordinate2D in
+            let step = Double(index)
+            return .init(latitude: 45.5 + 0.2 * sin(step * 0.011) * cos(step * 0.0007),
+                         longitude: -122.6 + 0.3 * cos(step * 0.013) * sin(step * 0.0009 + 1))
+        }
+        let outline = ReplayOverviewFit.outline(trail)
+        XCTAssertLessThan(outline.count, 400)
+        XCTAssertGreaterThan(outline.count, 3)
+        XCTAssertEqual(ReplayOverviewFit.outline(Array(trail.prefix(32))).count, 32, "A short trail needs no outline")
+        XCTAssertFalse(ReplayOverviewFit.outline(Array(repeating: trail[0], count: 100)).isEmpty, "A day at one place")
+        try await withMap { _, _, map in
+            let clear = MapChrome.replayClearRect(in: map.bounds, safeArea: map.safeAreaInsets,
+                                                 drawerTop: map.bounds.height - 300)
+            for (heading, pitch) in [(0.0, 0.0), (37, 35), (161, 0), (270, 60)] {
+                map.setCamera(MKMapCamera(lookingAtCenter: trail[0], fromDistance: 2_000, pitch: pitch, heading: heading),
+                              animated: false)
+                let fit = try XCTUnwrap(ReplayOverviewFit.camera(for: trail, on: map, clearRect: clear))
+                map.setCamera(MKMapCamera(fit), animated: false)
+                self.assertTrail(trail, inside: clear, on: map)
+            }
+        }
+    }
+
     func testProjectedOverviewSupportsTabletAndLandscapeViewports() throws {
         for size in [CGSize(width: 874, height: 402), CGSize(width: 768, height: 1024),
                      CGSize(width: 1024, height: 768)] {

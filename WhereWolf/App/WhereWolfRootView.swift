@@ -400,7 +400,7 @@ struct WhereWolfRootView: View {
                                 replayArrival: history.arrivalRevision,
                                 replaySecondsPerBar: mapTab == 0 ? history.rulerSecondsPerBar : nil,
                                 replayUsesDayTracks: mapTab == 0 && history.hasServerHistory && history.serverResolution != .points,
-                                replayFrame: mapTab == 0 && !replayCameraFree ? history.replayFrame : nil,
+                                replayFrame: mapTab == 0 ? history.replayFrame : nil,
                                 replayActive: mapTab == 0 && history.isBrowsing,
                                 replayWaiting: mapTab == 0 && history.awaitingHistory,
                                 replayPlaying: mapTab == 0 && history.isPlaying,
@@ -575,8 +575,9 @@ struct WhereWolfRootView: View {
     }
 
     private var locationButtonShowsOverview: Bool {
-        guard replayCameraFree, let map = drawerGeometry.readMap?(),
-              let trail = NativeMapSurface.replayOverviewDistance(on: map) else { return !replayOverview }
+        guard replayCameraFree, let map = drawerGeometry.readMap?() else { return !replayOverview }
+        // No camera shows a trail across half the globe, so the button goes to the point.
+        guard let trail = NativeMapSurface.replayOverviewDistance(on: map) else { return false }
         return ReplayCameraFocus.nearest(current: map.camera.centerCoordinateDistance,
                                          point: replayCameraDistance ?? 2_000, trail: trail) == .trail
     }
