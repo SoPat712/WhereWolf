@@ -4179,6 +4179,25 @@ final class HistoryTimelineTrackTests: XCTestCase {
         XCTAssertEqual(destinations.count, 1)
     }
 
+    // Drawing used to end the fade, so a track with no history to draw redrew itself for as long as it was on screen.
+    @MainActor func testAFadeEndsWithoutHistoryToDraw() async throws {
+        let harness = RulerScaleHarness(position: 0, points: [], timeline: true)
+        defer { harness.ruler.cancelMotion() }
+        harness.ruler.layoutIfNeeded()
+        XCTAssertEqual(harness.ruler.currentLevel, .stops)
+        // The first layout after launch changes the level the same way, from no width to the card's.
+        harness.configuration.step = 1
+        harness.ruler.frame.size.width = 100
+        harness.ruler.configure(harness.configuration)
+        harness.ruler.advanceScale(at: ProcessInfo.processInfo.systemUptime + 10)
+        harness.ruler.layoutIfNeeded()
+        XCTAssertEqual(harness.ruler.currentLevel, .points)
+        XCTAssertTrue(harness.ruler.animatesFade)
+        try await Task.sleep(for: .seconds(HistoryRulerLevels.crossfadeDuration + 0.05))
+        harness.ruler.advanceFade()
+        XCTAssertFalse(harness.ruler.animatesFade)
+    }
+
     @MainActor func testTheRowsHearOnlyWhatChanges() async throws {
         // Fixes thirty seconds apart; at ten minutes each would be a silence of its own.
         let harness = harness(reduceMotion: true, uneven: true)

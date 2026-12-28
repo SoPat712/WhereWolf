@@ -3376,9 +3376,12 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     }
 
     func advanceFade() {
-        guard ticks.levels.isFading else { fadeLink?.invalidate(); fadeLink = nil; return }
         ticks.drawTime = CACurrentMediaTime()
+        ticks.levels.settle(now: ticks.drawTime)
         ticks.setNeedsDisplay()
+        guard !ticks.levels.isFading else { return }
+        fadeLink?.invalidate()
+        fadeLink = nil
     }
 
     private var visibleTimeRange: ClosedRange<Date>? { visibleTimeRange(at: position) }
@@ -3499,6 +3502,7 @@ final class HistoryRulerContainer: UIView, UIScrollViewDelegate, UIGestureRecogn
     var isHeld: Bool { held }
     var acceptsScrolls: Bool { scrollView.isScrollEnabled && scrollView.panGestureRecognizer.isEnabled }
     var bubbleShown: Bool { coarseBubbleVisible }
+    var animatesFade: Bool { fadeLink != nil }
 
     @objc private func labelTapped(_ gesture: UITapGestureRecognizer) {
         guard gesture.state == .ended else { return }

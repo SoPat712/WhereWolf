@@ -1288,6 +1288,11 @@ struct HistoryRulerLevels: Equatable {
 
     var isFading: Bool { leaving != nil }
 
+    // Time ends a fade, not a drawing: a track without history draws no layers.
+    mutating func settle(now: TimeInterval) {
+        if now - changedAt >= Self.crossfadeDuration { leaving = nil }
+    }
+
     mutating func layers(now: TimeInterval) -> [Layer] {
         guard let current else { return [] }
         if let leaving {
