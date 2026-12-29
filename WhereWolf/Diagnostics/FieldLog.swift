@@ -1,6 +1,21 @@
 import Foundation
 import UIKit
 
+enum MemoryUse {
+    /// In megabytes. The map's textures and buffers count as graphics; the app's own data and MapKit's parsed tiles do not.
+    static func current() -> (total: Int, graphics: Int) {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return (0, 0) }
+        return (Int(info.phys_footprint / 1_048_576), Int(info.ledger_tag_graphics_footprint / 1_048_576))
+    }
+}
+
 /// A rolling log on the device for test builds: main-thread stalls with what was on screen, memory, CPU, uploads,
 /// location engine and Live Activity failures, trips and app lifecycle, one JSON object a line in
 /// Application Support/FieldLog, a file per UTC day, kept 14 days and at most 20 MB. It never records coordinates,
@@ -40,7 +55,7 @@ import UIKit
             "state": name(state),
             "lowPower": ProcessInfo.processInfo.isLowPowerModeEnabled,
             "thermal": name(ProcessInfo.processInfo.thermalState),
-            "memoryMB": footprintMB(),
+            "memoryMB": MemoryUse.current().total,
         ])
         let center = NotificationCenter.default
         let lifecycle: [(Notification.Name, String)] = [
@@ -54,11 +69,11 @@ import UIKit
             center.addObserver(forName: notification, object: nil, queue: .main) { _ in
                 if label == "active" { monitor.setActive(true) }
                 if label == "inactive" || label == "background" || label == "terminate" { monitor.setActive(false) }
-                event("app.\(label)", ["memoryMB": footprintMB()])
+                event("app.\(label)", memoryFields())
             }
         }
         center.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
-            event("memory.warning", ["memoryMB": footprintMB(), "context": context()])
+            event("memory.warning", memoryFields().merging(["context": context()]) { $1 })
         }
         center.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil) { _ in
             event("thermal", ["state": name(ProcessInfo.processInfo.thermalState)])
@@ -133,7 +148,8 @@ import UIKit
         let now = Date()
         let interval = now.timeIntervalSince(lastBeat)
         let fields: [String: Any] = [
-            "memoryMB": footprintMB(),
+            "memoryMB": MemoryUse.current().total,
+            "graphicsMB": MemoryUse.current().graphics,
             "cpuSeconds": round((cpu - lastCPU) * 10) / 10,
             "overSeconds": Int(interval),
             "thermal": name(ProcessInfo.processInfo.thermalState),
@@ -197,15 +213,9 @@ import UIKit
         }
     }
 
-    fileprivate static func footprintMB() -> Int {
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+    fileprivate static func memoryFields() -> [String: Any] {
+        let now = MemoryUse.current()
+        return ["memoryMB": now.total, "graphicsMB": now.graphics]
     }
 
     private static func processCPUSeconds() -> Double {
@@ -295,10 +305,10 @@ private final class StallMonitor {
         }
         if Double(now - memoryCheck) * timebase > 10_000 {
             memoryCheck = now
-            let mb = FieldLog.footprintMB()
+            let now = MemoryUse.current(), mb = now.total
             if mb > 256, mb >= peakMB + 64 {
                 peakMB = mb
-                FieldLog.event("memory.high", ["memoryMB": mb, "context": FieldLog.context()])
+                FieldLog.event("memory.high", ["memoryMB": mb, "graphicsMB": now.graphics, "context": FieldLog.context()])
             }
         }
         guard ms > 33 else { return }
