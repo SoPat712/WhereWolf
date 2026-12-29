@@ -81,6 +81,8 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertLessThan(parsed.location.id, -(1 << 62))
         XCTAssertTrue(parsed.location.timestamp == now)
         XCTAssertEqual(parsed.location.id, ServerHistoryMerge.queuedPoint(["key": "fixture", "record": record])?.location.id)
+        let raw = try XCTUnwrap(parsed.payload?.rawJSON)
+        XCTAssertLessThan(raw.withUnsafeBytes { malloc_size($0.baseAddress!) }, 1_024, "Each waiting point holds only its own bytes")
         XCTAssertNil(ServerHistoryMerge.queuedPoint(["key": "healthkit:fixture", "record": record]))
         XCTAssertNil(ServerHistoryMerge.queuedPoint(["key": "fixture", "record": ["_type": "transition"]]))
     }

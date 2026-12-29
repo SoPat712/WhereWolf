@@ -21,7 +21,15 @@ struct RecordedPayload: Equatable {
     let device: String?
     let battery: String?
     let rawJSON: Data
-    var motion: [String] = []
+    var motion: [String]
+
+    init(format: String, speed: Double?, accuracy: Double?, altitude: Double?, device: String?, battery: String?,
+         rawJSON: Data, motion: [String] = []) {
+        self.format = format; self.speed = speed; self.accuracy = accuracy; self.altitude = altitude
+        self.device = device; self.battery = battery; self.motion = motion
+        // JSONSerialization answers in a 4 KB block however short the text is, and months of points stay in memory.
+        self.rawJSON = rawJSON.withUnsafeBytes { Data($0) }
+    }
 
     var json: String {
         guard let value = try? JSONSerialization.jsonObject(with: rawJSON),

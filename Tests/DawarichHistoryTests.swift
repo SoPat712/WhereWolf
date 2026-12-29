@@ -99,6 +99,17 @@ final class DawarichHistoryTests: XCTestCase {
         XCTAssertTrue(points.first?.location.latitude == 40.1 && points.first?.location.longitude == -73.2)
     }
 
+    func testDownloadedPointsHoldOnlyTheirOwnBytes() async throws {
+        let day = date("2026-03-08T05:00:00Z")
+        HistoryTestProtocol.handler = { mock in
+            mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "1"], object: [self.point(id: 1, at: day.addingTimeInterval(60))])
+        }
+        let points = try await client().points(on: day, calendar: calendar)
+        let raw = try XCTUnwrap(points.first?.payload?.rawJSON)
+        XCTAssertGreaterThan(raw.count, 64)
+        XCTAssertLessThan(raw.withUnsafeBytes { malloc_size($0.baseAddress!) }, 1_024)
+    }
+
     func testWindowPageCheckpointExcludesItsLastSharedSecondUntilComplete() async throws {
         let start = date("2026-05-01T12:00:00Z"), end = date("2026-05-01T13:00:00Z")
         let window = ServerHistoryWindow(start: start, end: end)
