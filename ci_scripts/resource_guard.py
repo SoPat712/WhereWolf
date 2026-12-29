@@ -132,6 +132,7 @@ def run(args):
         child.wait()
         raise
     interrupted = None
+    ending = False
     paused = False
     maximum = 0
     total = 0
@@ -141,9 +142,10 @@ def run(args):
     stopped_at = stopped_for = longest = 0
 
     def forward(signum, frame):
-        nonlocal interrupted
+        # Only noted here: a signal in the middle of a pause would resume some processes and leave the rest stopped.
+        nonlocal interrupted, ending
         interrupted = signum
-        owned.terminate(signum)
+        ending = True
 
     previous_handlers = {}
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -158,6 +160,9 @@ def run(args):
             total += busy
             over_ceiling += busy > 80
             samples += 1
+            if ending:
+                ending = False
+                owned.terminate(interrupted)
             if interrupted:
                 continue
             if busy >= args.target and not paused:
