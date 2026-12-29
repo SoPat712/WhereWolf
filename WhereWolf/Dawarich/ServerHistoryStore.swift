@@ -577,18 +577,27 @@ final class ServerHistoryStore: ServerHistorySource {
                            moving: true), level: 3)
             }
         }
-        // At a day-cell scale a resting needle still wants its marker. The hours around it are enough, unless the phone
-        // recorded nothing in them; then the rest of the day follows until a fix is found.
-        if let demand = demands[.ruler], demand.resolution == .days, !demand.moving, demand.range.contains(demand.needle),
+        // A resting needle wants its marker at every scale. The hours around it are enough, unless the phone
+        // recorded nothing in them; then the rest of the day follows until a fix is found. On days without any fix the
+        // marker rests at the last place before them, so the end of the day that has it is needed.
+        if let demand = demands[.ruler], !demand.moving, demand.range.contains(demand.needle),
            demand.needle >= first, demand.needle <= clock() {
-            let day = calendar.startOfDay(for: demand.needle), summary = daySummary(on: day)
-            if !hydrated.contains(day) { add(.hydrate(day), level: 12, needle: demand.needle, direction: 0) }
-            else if summary?.state != .loaded, !(summary?.hasSummary == true && summary?.pointCount == 0) {
+            var day = calendar.startOfDay(for: demand.needle), needle = demand.needle
+            let empty = isKnownEmpty(day)
+            while isKnownEmpty(day), day > first {
+                needle = day.addingTimeInterval(-1); day = calendar.startOfDay(for: needle)
+            }
+            let level = demand.resolution == .points ? 1 : 12
+            if !empty, demand.resolution == .points { }
+            else if !hydrated.contains(day) { add(.hydrate(day), level: level, needle: needle, direction: 0) }
+            else if summary(ofDay: day)?.state != .loaded, !isKnownEmpty(day) {
                 let covered = ServerHistoryWindow.merged((progress[day] ?? []).map(\.coverage))
-                if downloaded[day]?.isEmpty != false || !covered.contains(where: { $0.contains(demand.needle) }),
-                   let window = ServerHistoryPlan.pendingWindows(on: day, around: demand.needle, calendar: calendar,
-                                                                 progress: progress[day] ?? []).first {
-                    add(.points(day, window), level: 12, needle: demand.needle, direction: 0)
+                let around = covered.first { $0.contains(needle) }
+                let placed = empty ? downloaded[day]?.last.map { around?.contains($0.location.timestamp) == true } ?? false
+                    : around != nil && downloaded[day]?.isEmpty == false
+                if !placed, let window = ServerHistoryPlan.pendingWindows(on: day, around: needle, calendar: calendar,
+                                                                          progress: progress[day] ?? []).first {
+                    add(.points(day, window), level: level, needle: needle, direction: 0)
                 }
             }
         }
@@ -625,6 +634,11 @@ final class ServerHistoryStore: ServerHistorySource {
             if $0.kind != $1.kind { return $0.kind < $1.kind }
             return $0.work.day > $1.work.day
         }
+    }
+
+    private func isKnownEmpty(_ day: Date) -> Bool {
+        guard downloaded[day]?.isEmpty != false, let summary = self.summary(ofDay: day) else { return false }
+        return summary.hasSummary && summary.pointCount == 0 || summary.state == .loaded && downloaded[day] != nil
     }
 
     // Points from before details were read apart, and those read earlier, already carry them.

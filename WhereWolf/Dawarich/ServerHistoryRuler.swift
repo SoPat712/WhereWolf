@@ -37,6 +37,13 @@ final class ServerHistoryRuler {
     let detailDays: Set<Date>
     let phoneStart: Date
     let snapshot: ServerHistorySnapshot
+    // Runs of whole days the server has nothing for.
+    let emptyStretches: [DateInterval]
+    // The same stretches on the ruler, reaching to the fixes on either side where nothing is left to download between.
+    let emptyRanges: [ClosedRange<Int>]
+    // A silence is at least this many bars a day long. One bar for a whole quiet day left empty and nearly empty days
+    // too thin for Day or Week to fill the track; busy days, with thousands of bars, keep their spacing.
+    static let quietDayWidth = 48.0
 
     init(points: [RecordedLocation], phoneStart: Date, snapshot: ServerHistorySnapshot, now: Date) {
         self.phoneStart = phoneStart
@@ -56,12 +63,16 @@ final class ServerHistoryRuler {
         let nominal = max(1, mean.isFinite && mean > 0 ? mean : 60)
         var pending: [(Date, Date, Date, ServerHistoryDayState, Int?)] = []
         var reserved: [(start: Date, end: Date, count: Int)] = []
+        var empty: [DateInterval] = []
         if var day = snapshot.firstDay {
             let last = min(now, phoneStart)
             while day < last {
                 guard let end = calendar.date(byAdding: .day, value: 1, to: day), end > day else { break }
                 let upper = min(last, end)
-                let missing = ServerHistoryWindow(start: day, end: upper).subtracting(snapshot.coverage(on: day))
+                // A total of zero already says what a download would.
+                let nothing = snapshot.points[day]?.isEmpty != false
+                    && summaries[day].map { $0.hasSummary && $0.pointCount == 0 } == true
+                let missing = nothing ? [] : ServerHistoryWindow(start: day, end: upper).subtracting(snapshot.coverage(on: day))
                 for window in missing where window.end > window.start {
                     let through = window.end.addingTimeInterval(-0.001)
                     anchor(window.start); anchor(through)
@@ -70,15 +81,19 @@ final class ServerHistoryRuler {
                     let fraction = window.end.timeIntervalSince(window.start) / end.timeIntervalSince(day)
                     let estimate = summaries[day].flatMap { $0.hasSummary ? Double($0.pointCount) * fraction : nil }
                         ?? window.end.timeIntervalSince(window.start) / nominal
-                    reserved.append((window.start, through, min(100_000_000, max(2, Int(min(100_000_000, estimate))))))
+                    let count = max(2, estimate, Self.quietDayWidth * fraction)
+                    reserved.append((window.start, through, Int(min(100_000_000, count))))
                     pending.append((day, window.start, through, state, summaries[day]?.hasSummary == true ? summaries[day]?.pointCount : nil))
                 }
-                if missing.isEmpty, snapshot.points[day]?.isEmpty == true {
+                if nothing || (missing.isEmpty && snapshot.points[day]?.isEmpty == true) {
                     anchor(day); anchor(upper.addingTimeInterval(-0.001))
+                    if let last = empty.last, last.end == day { empty[empty.count - 1] = DateInterval(start: last.start, end: upper) }
+                    else { empty.append(DateInterval(start: day, end: upper)) }
                 }
                 day = end
             }
         }
+        emptyStretches = empty
         entries.sort { $0.time == $1.time ? ($0.source ?? -1) < ($1.source ?? -1) : $0.time < $1.time }
         let ordered = entries.map { $0.time }
         timestamps = ordered
@@ -89,12 +104,12 @@ final class ServerHistoryRuler {
         for index in entries.indices {
             if index > 0 {
                 while missing < reserved.count, reserved[missing].end <= entries[index - 1].time { missing += 1 }
-                var width = 1
+                let silence = entries[index].time.timeIntervalSince(entries[index - 1].time)
+                var width = entries[index].time <= phoneStart ? max(1, Int((silence / 86_400 * Self.quietDayWidth).rounded())) : 1
                 if missing < reserved.count {
                     let day = reserved[missing]
                     if entries[index - 1].time >= day.start, entries[index].time <= day.end {
-                        let fraction = entries[index].time.timeIntervalSince(entries[index - 1].time)
-                            / max(0.001, day.end.timeIntervalSince(day.start))
+                        let fraction = silence / max(0.001, day.end.timeIntervalSince(day.start))
                         width = max(1, Int((Double(day.count - 1) * fraction).rounded()))
                     }
                 }
@@ -110,6 +125,14 @@ final class ServerHistoryRuler {
             guard !knots.isEmpty else { return 0 }
             let lo = Int(sample), hi = min(knots.count - 1, lo + 1)
             return Double(knots[lo]) + Double(knots[hi] - knots[lo]) * (sample - Double(lo))
+        }
+        emptyRanges = empty.compactMap { stretch in
+            var lower = HistoryLandmarks.lowerBound(ordered.count) { ordered[$0] >= stretch.start }
+            var upper = HistoryLandmarks.lowerBound(ordered.count) { ordered[$0] >= stretch.end } - 1
+            guard lower < upper else { return nil }
+            if lower > 0, entries[lower - 1].source != nil { lower -= 1 }
+            if upper + 1 < entries.count, entries[upper + 1].source != nil { upper += 1 }
+            return knots[lower]...knots[upper]
         }
         loadingDays = pending.map { day, start, end, state, count in
             .init(day: day, range: index(at: start)...index(at: end), state: state, pointCount: count, startedAt: start)
@@ -162,6 +185,11 @@ final class ServerHistoryRuler {
         let lo = max(0, hi - 1)
         let fraction = (bounded - Double(positions[lo])) / Double(max(1, positions[hi] - positions[lo]))
         return timestamps[lo].addingTimeInterval(timestamps[hi].timeIntervalSince(timestamps[lo]) * fraction)
+    }
+
+    func emptyStretch(at time: Date) -> DateInterval? {
+        let next = HistoryLandmarks.lowerBound(emptyStretches.count) { emptyStretches[$0].end > time }
+        return next < emptyStretches.count && emptyStretches[next].start <= time ? emptyStretches[next] : nil
     }
 
     func loadingDay(at index: Double) -> HistoryLoadingDay? {

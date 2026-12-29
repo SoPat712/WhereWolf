@@ -98,11 +98,14 @@ final class HistoryPlaybackModel {
             if !holdingPose {
                 heldFix = nil
                 if awaitingHistory { awaitingHistory = false }
+                if showsLastPlace { showsLastPlace = false }
             }
         }
     }
     // The needle is inside history still to arrive: the marker holds the last fix shown and pulses.
     private(set) var awaitingHistory = false
+    // Nothing was recorded at the needle, so the marker rests at the last place before that stretch.
+    private(set) var showsLastPlace = false
     @ObservationIgnored private var heldFix: (time: Date, coordinate: ReplayCoordinate)?
     @ObservationIgnored private var holdingPose = false
     private(set) var rulerTime: Date? {
@@ -502,7 +505,7 @@ final class HistoryPlaybackModel {
         if let rulerPosition { return rulerPosition }
         guard isBrowsing else { return 0 }
         if let serverRuler {
-            let index = (awaitingHistory ? nil : renderPose).flatMap { pose in
+            let index = (awaitingHistory || showsLastPlace ? nil : renderPose).flatMap { pose in
                 matchingServerRuler.map { $0.index(forSourcePosition: pose.position) }
             } ?? rulerTime.map { serverRuler.index(at: $0) } ?? 0
             return Double(serverRuler.count) - index
@@ -714,10 +717,8 @@ final class HistoryPlaybackModel {
         let exact = !points.isEmpty && points[Int(nearest)].timestamp == time ? nearest : nil
         let source = rulerIndex.flatMap { matchingServerRuler?.sourcePosition(at: $0) } ?? exact
         let day = serverSnapshot.calendar.startOfDay(for: time)
-        let emptyDay = time < serverRuler.phoneStart && serverSnapshot.contains(time)
-            && serverSnapshot.points[day]?.isEmpty == true
-        if emptyDay && source == nil {
-            selectedIndex = nil; renderPose = nil; payload = nil; playbackTime = nil; pendingPlay = false
+        if source == nil, time < serverRuler.phoneStart, let empty = serverRuler.emptyStretch(at: time) {
+            showLastPlace(before: empty.start)
             return
         }
         if (source == nil && serverRuler.loadingDay(at: serverRuler.index(at: time)) != nil) || points.isEmpty {
@@ -737,6 +738,22 @@ final class HistoryPlaybackModel {
         if loadingBreaks.contains(Int(position) + 1) { position = floor(position) }
         showPlaybackPosition(index: Int(position), fraction: position - floor(position))
         rulerTime = time
+    }
+
+    // A marker that vanished on a day without fixes left the map on an unrelated place. The day before the stretch has
+    // the last one; until its end is downloaded, that place is not known.
+    private func showLastPlace(before start: Date) {
+        pendingPlay = false
+        let last = HistoryLandmarks.lowerBound(points.count) { points[$0].timestamp >= start } - 1
+        let day = serverSnapshot.calendar.startOfDay(for: start.addingTimeInterval(-1))
+        guard points.indices.contains(last), points[last].timestamp >= day,
+              serverSnapshot.coverage(on: day).contains(where: { $0.contains(points[last].timestamp) && $0.end >= start }) else {
+            holdPose()
+            return
+        }
+        selectedIndex = nil; payload = nil; playbackTime = nil
+        renderPose = ReplayPose(position: Double(last), coordinate: ReplayCoordinate(points[last].coordinate))
+        showsLastPlace = true
     }
 
     // Dropping the pose here removed the marker and left the map nothing to follow whenever playback or a
@@ -1793,6 +1810,11 @@ final class HistoryPlaybackModel {
         if serverRuler != nil, !isPlaying {
             if serverResolution != .points { setRulerStep(1) }
             requestServerDays()
+            if showsLastPlace, let pose = storedRenderPose {
+                showPlaybackPosition(index: Int(pose.position), fraction: 0)
+                rulerPosition = nil
+                rulerTime = selectedPoint?.timestamp
+            }
             if selectedPoint == nil, isBrowsing { pendingPlay = true; return }
         }
         interruptRuler()

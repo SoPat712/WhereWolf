@@ -120,6 +120,139 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(ruler.time(at: index), time)
     }
 
+    // Three fixes on the first day, 40 days the server has nothing for, three more, then years still to list.
+    private func quietHistory(downloaded: Bool = true) -> ServerHistorySnapshot {
+        func day(_ offset: Int) -> Date { calendar.date(byAdding: .day, value: offset, to: first)! }
+        let fixes = [0, 41].map { offset in
+            (day(offset), [10.0, 13, 17].enumerated().map { ServerHistoryPoint(location:
+                point(-Int64(offset * 10 + $0.offset + 1), day(offset).addingTimeInterval($0.element * 3_600))) })
+        }
+        var value = ServerHistorySnapshot(firstDay: first, days: (0..<42).map {
+            .init(day: day($0), pointCount: $0 == 0 || $0 == 41 ? 3 : 0, distance: $0 == 0 || $0 == 41 ? 1_200 : 0,
+                  state: downloaded && ($0 == 0 || $0 == 41) ? .loaded : .notDownloaded)
+        }, calendar: calendar)
+        if downloaded { value.points = Dictionary(uniqueKeysWithValues: fixes) }
+        return value
+    }
+    private var quietNeedle: Date { calendar.date(byAdding: .day, value: 20, to: first)!.addingTimeInterval(4 * 3_600) }
+
+    func testDaysTheServerHasNothingForAreWideEnoughToOpen() throws {
+        let value = quietHistory(), points = value.points.values.flatMap { $0 }.map(\.location).sorted { $0.timestamp < $1.timestamp } + phone
+        let ruler = ServerHistoryRuler(points: points, phoneStart: phone[0].timestamp, snapshot: value, now: now)
+        let empty = try XCTUnwrap(ruler.emptyStretch(at: quietNeedle))
+        XCTAssertEqual(ruler.emptyStretches, [empty])
+        XCTAssertEqual(empty.start, calendar.date(byAdding: .day, value: 1, to: first))
+        XCTAssertEqual(empty.end, calendar.date(byAdding: .day, value: 41, to: first))
+        XCTAssertNil(ruler.emptyStretch(at: first)); XCTAssertNil(ruler.emptyStretch(at: empty.end)); XCTAssertNil(ruler.emptyStretch(at: now))
+        XCTAssertFalse(ruler.loadingDays.contains { $0.day >= empty.start && $0.day < empty.end }, "There is nothing to download there")
+        // The first day begins at its first fix.
+        func bars(_ offset: Int, on ruler: ServerHistoryRuler) -> Double {
+            let day = calendar.date(byAdding: .day, value: offset, to: first)!
+            return ruler.index(at: day.addingTimeInterval(86_399)) - ruler.index(at: day)
+        }
+        for offset in [1, 20, 41] { XCTAssertEqual(bars(offset, on: ruler), 48, accuracy: 4, "Day \(offset)") }
+        XCTAssertEqual(ruler.sourcePositions.last! - ruler.sourcePositions[points.count - 2], 1, "The phone's own fixes stay a bar apart")
+        // Not downloaded, the day with fixes is as wide, so its arrival moves nothing.
+        let before = ServerHistoryRuler(points: phone, phoneStart: phone[0].timestamp, snapshot: quietHistory(downloaded: false), now: now)
+        XCTAssertEqual(bars(41, on: before), bars(41, on: ruler), accuracy: 4)
+        XCTAssertEqual(before.emptyStretches, [empty])
+    }
+
+    func testFrameButtonsReachWeekAndDayWhereNothingWasRecorded() async throws {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        await apply(quietHistory(), to: model)
+        model.setRulerWidth(366)
+        model.scrub(to: quietNeedle)
+        for (frame, days) in [(HistoryRulerFrame.month, 30.0), (.week, 7), (.day, 1)] {
+            model.showTimelineFrame(frame)
+            let bars = Double(366 / HistoryRulerCoarseDrag.scale(step: model.rulerStep, coarsest: model.rulerDetents.steps[0]).spacing)
+            let mapping = model.rulerLandmarks.rulerAxis.mapping(pointsPerBar: model.rulerStep, pointCount: model.rulerPointCount)
+            let center = mapping.coordinate(at: Double(model.rulerPointCount) - model.rulerPlaybackPosition), half = model.rulerStep * bars / 2
+            let ruler = try XCTUnwrap(model.serverRuler)
+            let start = try XCTUnwrap(ruler.time(at: mapping.index(at: center - half)))
+            let end = try XCTUnwrap(ruler.time(at: mapping.index(at: center + half)))
+            let shown = end.timeIntervalSince(start)
+            XCTAssertEqual(shown / 86_400 / days, 1 / 0.92, accuracy: 0.12, frame.rawValue)
+            XCTAssertEqual(HistoryViewFraming.frame(visible: shown * 0.92, span: model.rulerLandmarks.historySpan), frame)
+            XCTAssertEqual(try XCTUnwrap(model.rulerTime).timeIntervalSince(quietNeedle), 0, accuracy: 60, "The needle stays")
+        }
+    }
+
+    func testMarkerRestsAtTheLastPlaceBeforeDaysWithoutFixes() async throws {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        await apply(quietHistory(), to: model)
+        model.setRulerStep(1)
+        model.scrub(to: quietNeedle)
+        XCTAssertTrue(model.showsLastPlace)
+        XCTAssertFalse(model.awaitingHistory)
+        XCTAssertNil(model.selectedPoint, "No fix belongs to this time")
+        let last = point(-3, first)
+        XCTAssertEqual(try XCTUnwrap(model.renderPose).coordinate.latitude, last.latitude, accuracy: 1e-9)
+        XCTAssertEqual(model.cameraCenter, model.renderPose?.coordinate, "The map follows the marker there")
+        let ruler = try XCTUnwrap(model.serverRuler)
+        let needle = try XCTUnwrap(ruler.time(at: Double(model.rulerPointCount) - model.rulerPlaybackPosition))
+        XCTAssertEqual(needle.timeIntervalSince(quietNeedle), 0, accuracy: 60, "The needle does not follow the marker back")
+        await apply(quietHistory(), to: model)
+        XCTAssertTrue(model.showsLastPlace)
+        XCTAssertEqual(try XCTUnwrap(model.rulerTime), quietNeedle)
+        model.togglePlayback()
+        XCTAssertTrue(model.isPlaying, "Play starts at that place")
+        XCTAssertFalse(model.showsLastPlace)
+        XCTAssertEqual(model.selectedPoint?.id, -3)
+        model.pause()
+        model.scrub(to: calendar.date(byAdding: .day, value: 41, to: first)!.addingTimeInterval(13 * 3_600))
+        XCTAssertFalse(model.showsLastPlace)
+        XCTAssertEqual(model.selectedPoint?.id, -412)
+    }
+
+    func testMarkerWaitsForTheLastPlaceToDownload() async throws {
+        let model = model()
+        model.setConsumerActive(true)
+        defer { model.setConsumerActive(false) }
+        await apply(quietHistory(downloaded: false), to: model)
+        model.setRulerWidth(366)
+        model.scrub(to: quietNeedle)
+        model.showTimelineFrame(.month)
+        XCTAssertNil(model.renderPose)
+        XCTAssertFalse(model.showsLastPlace)
+        let arrivals = model.arrivalRevision
+        await apply(quietHistory(), to: model)
+        XCTAssertTrue(model.showsLastPlace)
+        XCTAssertEqual(model.cameraCenter, model.renderPose?.coordinate)
+        XCTAssertEqual(model.arrivalRevision, arrivals + 1, "The map goes there without a drag")
+    }
+
+    func testDaysWithoutFixesSaySo() throws {
+        let value = quietHistory(), points = value.points.values.flatMap { $0 }.map(\.location).sorted { $0.timestamp < $1.timestamp } + phone
+        let ruler = ServerHistoryRuler(points: points, phoneStart: phone[0].timestamp, snapshot: value, now: now)
+        let landmarks = HistoryLandmarks(points: points, timeline: ReplayTimeline(points: points), places: [], calendar: calendar,
+                                         locale: Locale(identifier: "en_US"), ruler: ruler)
+        let reader = HistoryTimelineReader(landmarks: landmarks, calendar: calendar, locale: Locale(identifier: "en_US"))
+        func caption(_ level: HistoryRulerLevel, _ time: Date) throws -> HistoryTimelineCaption {
+            reader.caption(for: try XCTUnwrap(reader.subject(level: level, index: landmarks.rulerIndex(at: time), time: time, live: false,
+                                                             pointCount: ruler.count)))
+        }
+        for level in [HistoryRulerLevel.points, .stops, .days] {
+            XCTAssertEqual(try caption(level, quietNeedle), .init(title: "No data", detail: "Jan 2 to Feb 10"))
+        }
+        XCTAssertNotEqual(try caption(.days, first.addingTimeInterval(13 * 3_600)).title, "No data")
+        // The track is dashed from the last fix to the days still to download, never drawn as movement.
+        let empty = try XCTUnwrap(landmarks.visibleEmptyRanges(in: 0...Double(ruler.count)).first)
+        XCTAssertEqual(ruler.emptyRanges.count, 1)
+        XCTAssertLessThanOrEqual(Double(empty.lowerBound), ruler.index(at: first.addingTimeInterval(86_400)))
+        XCTAssertTrue(empty.contains(Int(landmarks.rulerIndex(at: quietNeedle))))
+        XCTAssertNotEqual(try caption(.months, quietNeedle).title, "No data", "January has a day with fixes")
+        // The totals of the second year are still to come.
+        let later = first.addingTimeInterval(500 * 86_400)
+        for level in [HistoryRulerLevel.months, .years] {
+            XCTAssertEqual(try caption(level, later), .init(symbol: "icloud", title: "Not downloaded"))
+        }
+    }
+
     func testFixesWaitingToUploadStayOneLineOnDaysStillToDownload() throws {
         func queued(_ key: Int, _ time: Date) throws -> RecordedLocation {
             let entry: NSDictionary = ["key": "waiting-\(key)", "record": ["_type": "location", "tst": time.timeIntervalSince1970,

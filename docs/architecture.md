@@ -285,7 +285,8 @@ these rules exist because the obvious alternative failed.
   room for one, else each week's first day; the first of a month reads as its month. A short mark shows where the night
   place (the stop holding 3 AM) changes and the new one holds most of two weeks.
   The line beneath names what the needle is on: a stay with its times, or since when at Live while tracking is on; the
-  place last left; Moving, or Trip inside a recorded one, with the places either side; No data, a flight's route or a
+  place last left; Moving, or Trip inside a recorded one, with the places either side; No data with its times, or with the
+  dates where the server has nothing for whole days; a flight's route or a
   day's download state; and for a bar the distance, the number of trips, the named places of a day, nights away and a
   move of home for longer ones, and whether time is missing. Cells, distances and night
   places build with the landmarks off the main thread from a corrected-distance prefix; nothing is computed
@@ -486,7 +487,7 @@ these rules exist because the obvious alternative failed.
   `/maps/statistics` summaries and masked `/tracks`; month/year views and calendar months only summaries.
   Visible ruler/calendar scopes precede today's backward index fill. Requests wait while the app is in the
   background (it stays awake there to record), and resume in the foreground; cached days still hydrate. A resting day view reads the
-  needle's hours for its marker, and more of the day only while no fix is found; month/year views never read raw points. `/tracks` has full, untimed geometry,
+  needle's hours for its marker, and more of the day only while no fix is found; month/year views read raw points only for that marker. `/tracks` has full, untimed geometry,
   so it is not used as a cheap year-scale substitute. The trail reads `slim=true` rows (place, time and
   speed, masked like the full ones) in 5,000-point pages (the server permits 10,000). Full rows also carry the server's
   address data, so accuracy, altitude and battery are read only for the hour and a half around the needle, after the
@@ -515,6 +516,14 @@ these rules exist because the obvious alternative failed.
   (`holdPose`, `awaitingHistory`): the marker stays there breathing, a Core Animation opacity pulse (dimmed under
   Reduce Motion), the camera keeps its center and the needle stays in the stretch still loading. Arriving points
   resume the marker and any pending play. Dropping the pose removed the marker and moved the map.
+  Whole days the server has nothing for (`emptyStretches`: a total of zero, or a finished download without fixes) are
+  no download state. The marker rests at the last place before them (`showLastPlace`, `showsLastPlace`) without a
+  selected fix, and Play starts there; at rest the store reads the end of the last day that has fixes to find it. The
+  marker used to vanish there and the map kept showing an unrelated place. On server days a silence takes at least 48
+  bars a day (`quietDayWidth`): a day without fixes was two bars wide, a day with three fixes four, so no zoom could
+  make Day or Week fill the track. Fixes minutes apart, and all of the phone's own, stay one bar apart.
+  The track is dashed across them from the last fix to the next one (`emptyRanges`), never blue. A month or year whose
+  totals are still to come reads Loading or Not downloaded, not a distance of zero.
   History that arrives under a needle with no marker, or a waiting one, also moves the camera to the marker: it used
   to stay put until the ruler was nudged. `arrivalRevision` tells the map, which otherwise holds its camera through every
   publication, to fly there as a tapped day does. A publication under a placed marker still leaves the camera alone, and

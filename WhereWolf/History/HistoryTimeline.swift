@@ -38,6 +38,7 @@ struct HistoryTimelineReader {
         case stop(Int, since: Bool)
         case left(Int)
         case gap(Int)
+        case nothing(DateInterval)
         case loading(Date, String)
         case moving(before: Int?, after: Int?, trip: Bool)
         case day(Int)
@@ -57,6 +58,7 @@ struct HistoryTimelineReader {
         guard pointCount > 0 else { return nil }
         switch level {
         case .days:
+            if let nothing = landmarks.emptyStretch(at: time) { return .nothing(nothing) }
             return cell(landmarks.dayCells, at: time) { $0.day }.map(Subject.day)
         case .months:
             return cell(landmarks.monthCells, at: time) { $0.start }.map(Subject.month)
@@ -72,6 +74,7 @@ struct HistoryTimelineReader {
             return .stop(next, since: live && recording && Double(stops[next].end) >= newest)
         }
         if live { return next > 0 ? .left(next - 1) : nil }
+        if let nothing = landmarks.emptyStretch(at: time) { return .nothing(nothing) }
         let gap = HistoryLandmarks.lowerBound(landmarks.gaps.count) { Double(landmarks.gaps[$0].index) >= index }
         if landmarks.gaps.indices.contains(gap), Double(landmarks.gaps[gap].index - 1) <= index { return .gap(gap) }
         if let day = landmarks.loadingDay(at: index) { return .loading(day.day, day.label) }
@@ -98,6 +101,9 @@ struct HistoryTimelineReader {
             let span = times(end.addingTimeInterval(-gap.duration), end)
             guard let flight = gap.flight else { return .init(title: "No data", detail: span) }
             return .init(symbol: "airplane", color: "blue", title: flight.route, detail: span)
+        case .nothing(let days):
+            let first = text(days.start, "MMM d"), last = text(days.end.addingTimeInterval(-1), "MMM d")
+            return .init(title: "No data", detail: first == last ? "" : "\(first) to \(last)")
         case .loading(_, let label):
             return .init(symbol: "icloud", title: label)
         case .moving(let before, let after, let trip):
@@ -125,6 +131,14 @@ struct HistoryTimelineReader {
     }
 
     private func period(_ cell: HistoryPeriodCell) -> HistoryTimelineCaption {
+        let last = landmarks.dayCells[cell.days.upperBound].day
+        if let nothing = landmarks.emptyStretch(at: landmarks.dayCells[cell.days.lowerBound].day), nothing.end > last {
+            return .init(title: "No data")
+        }
+        // Nothing measured yet in days whose totals are still to come is not a distance of zero.
+        if cell.distance == 0, let day = landmarks.visibleLoadingDays(in: cell.range).first(where: { $0.pointCount == nil }) {
+            return .init(symbol: "icloud", title: day.label)
+        }
         let moved = landmarks.homeMoves.contains { $0.day >= cell.start && $0.day < cell.end }
         // Nights away are counted from the period's usual place, which a move leaves without a meaning.
         let away = moved || cell.nightsAway == 0 ? nil : cell.nightsAway == 1 ? "1 night away" : "\(cell.nightsAway) nights away"

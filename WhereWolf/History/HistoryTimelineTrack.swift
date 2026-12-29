@@ -239,20 +239,25 @@ final class HistoryTimelineTrack: UIView {
 
         // Dashes where nothing was recorded, blue where a flight explains it.
         let gaps = landmarks.visibleGaps(in: range).filter { $0.index < pointCount }
-        for gap in gaps {
-            let from = x(at: gap.index - 1), to = x(at: gap.index)
+        func dash(_ indices: ClosedRange<Int>, title: String, color: UIColor) {
+            let from = x(at: indices.lowerBound), to = x(at: indices.upperBound)
             let span = max(6, to - from), left = (from + to - span) / 2
             cuts.append(Cut(left: left, right: left + span))
             let dashes = UIBezierPath()
             dashes.move(to: CGPoint(x: max(-20, left + 1), y: lane.midY))
             dashes.addLine(to: CGPoint(x: min(width + 20, left + span - 1), y: lane.midY))
             dashes.lineWidth = 3
-            dashes.setLineDash([3, 3], count: 2, phase: 0)
-            (gap.flight == nil ? UIColor.tertiaryLabel : .systemBlue).setStroke()
+            // Dashes belong to the time they cover, also where the stretch begins off the edge.
+            dashes.setLineDash([3, 3], count: 2, phase: max(0, -20 - left - 1).truncatingRemainder(dividingBy: 6))
+            color.setStroke()
             dashes.stroke()
             targets.append(.init(frame: CGRect(x: left, y: lane.minY, width: span, height: lane.height),
-                                 stretch: stretch((gap.index - 1)...gap.index, title: gap.title), priority: 3))
+                                 stretch: stretch(indices, title: title), priority: 3))
         }
+        for gap in gaps {
+            dash((gap.index - 1)...gap.index, title: gap.title, color: gap.flight == nil ? .tertiaryLabel : .systemBlue)
+        }
+        for empty in landmarks.visibleEmptyRanges(in: range) { dash(empty, title: "No data", color: .tertiaryLabel) }
 
         let needle = Double(tickCount) - position
         var placed: [(stop: HistoryStop, frame: CGRect)] = []

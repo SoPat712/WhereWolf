@@ -684,6 +684,8 @@ final class HistoryLandmarks {
         homeMoves = cells.moves
     }
 
+    func emptyStretch(at time: Date) -> DateInterval? { serverRuler?.emptyStretch(at: time) }
+
     // Corrected distance from the first stored fix to a ruler index, through the server ruler's source positions.
     func distance(atRulerIndex index: Double) -> Double? {
         guard !distancePrefix.isEmpty else { return nil }
@@ -984,6 +986,13 @@ final class HistoryLandmarks {
         let first = Self.lowerBound(gaps.count) { Double(gaps[$0].index) >= range.lowerBound }
         let end = Self.lowerBound(gaps.count) { Double(gaps[$0].index - 1) > range.upperBound }
         return gaps[first..<max(first, end)]
+    }
+
+    func visibleEmptyRanges(in range: ClosedRange<Double>) -> ArraySlice<ClosedRange<Int>> {
+        guard let ranges = serverRuler?.emptyRanges else { return [] }
+        let first = Self.lowerBound(ranges.count) { Double(ranges[$0].upperBound) >= range.lowerBound }
+        let end = Self.lowerBound(ranges.count) { Double(ranges[$0].lowerBound) > range.upperBound }
+        return ranges[first..<max(first, end)]
     }
 
     func flightGap(containing position: Double) -> HistoryGap? {

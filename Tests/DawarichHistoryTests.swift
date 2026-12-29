@@ -1249,6 +1249,43 @@ final class ServerHistoryFetchTests: XCTestCase {
         await finish()
     }
 
+    func testRestingOnDaysWithoutFixesReadsTheEndOfTheLastDayThatHasSome() async {
+        for resolution in [ServerHistoryResolution.points, .days, .index] {
+            let placed = expectation(description: "The last place was requested")
+            placed.assertForOverFulfill = false
+            // Its last fix is hours before midnight, so the first hours read come back empty.
+            let day = day, last = day.addingTimeInterval(14 * 3_600)
+            HistoryTestProtocol.handler = { mock in
+                func date(_ key: String) -> Date? { mock.query[key].flatMap { ISO8601DateFormatter().date(from: $0) } }
+                switch mock.request.url!.path {
+                case "/api/v1/points":
+                    guard let start = date("start_at"), let end = date("end_at") else {
+                        mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "1"],
+                            object: [["id": 1, "timestamp": day.timeIntervalSince1970, "latitude": 40, "longitude": -73]])
+                        return
+                    }
+                    guard start <= last, last <= end else {
+                        mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "0"], object: [])
+                        return
+                    }
+                    mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "1"],
+                                 object: [["id": 2, "timestamp": last.timeIntervalSince1970, "latitude": 40, "longitude": -73]])
+                    placed.fulfill()
+                case "/api/v1/maps/statistics":
+                    mock.respond(object: ["points": date("start_at") == day ? 200 : 0, "distance_meters": 0])
+                case "/api/v1/tracks":
+                    mock.respond(headers: ["X-Current-Page": "1", "X-Total-Pages": "0"],
+                                 object: ["type": "FeatureCollection", "features": []])
+                default: mock.respond(status: 401, object: [:])
+                }
+            }
+            let needle = day.addingTimeInterval(3 * 86_400 + 3_600)
+            configure(.init(range: day.addingTimeInterval(2 * 86_400)...day.addingTimeInterval(4 * 86_400), needle: needle, resolution: resolution))
+            await fulfillment(of: [placed], timeout: 5)
+            await finish()
+        }
+    }
+
     func testDayCellsFetchStatisticsAndTracksWithoutRawPointsWhileMoving() async {
         let tracked = expectation(description: "Visible day track requested")
         let day = day, needle = needle, order = HistoryRequestLog()
