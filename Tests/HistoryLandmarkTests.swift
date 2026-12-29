@@ -963,6 +963,33 @@ final class HistoryRulerMixTests: XCTestCase {
         XCTAssertNil(HistoryTimelineFrames.selected(.day, in: []))
     }
 
+    @MainActor func testFrameControlKeepsTheFingersChoiceUntilTheTrackAgrees() async throws {
+        let control = HistoryFrameSegments()
+        var chosen: [HistoryRulerFrame] = []
+        control.onSelect = { chosen.append($0) }
+        control.configure(frames: HistoryRulerFrame.allCases, letters: false)
+        XCTAssertEqual((0..<control.numberOfSegments).map { control.titleForSegment(at: $0) }, ["Day", "Week", "Month", "Year", "All"])
+        control.show(.month, animated: false)
+        XCTAssertEqual(control.selectedSegmentIndex, 2)
+        XCTAssertTrue(chosen.isEmpty, "Following the track chooses nothing")
+        control.selectedSegmentIndex = 0
+        control.sendActions(for: .valueChanged)
+        XCTAssertEqual(chosen, [.day])
+        control.show(.week, animated: false)
+        XCTAssertEqual(control.selectedSegmentIndex, 0, "A zoom passing Week on its way to Day does not pull the highlight back")
+        try await Task.sleep(for: .seconds(1.2))
+        XCTAssertEqual(control.selectedSegmentIndex, 1, "Then the highlight says what the track shows")
+        control.configure(frames: [.day, .week, .all], letters: true)
+        XCTAssertEqual((0..<control.numberOfSegments).map { control.titleForSegment(at: $0) }, ["D", "W", "All"])
+        XCTAssertEqual(control.selectedSegmentIndex, 1)
+        control.sizeToFit()
+        let spoken = try XCTUnwrap(control.accessibilityElements as? [UIAccessibilityElement])
+        XCTAssertEqual(spoken.map(\.accessibilityLabel), ["Day", "Week", "All"])
+        XCTAssertEqual(spoken.map { $0.accessibilityTraits.contains(.selected) }, [false, true, false])
+        XCTAssertTrue(spoken[2].accessibilityActivate())
+        XCTAssertEqual(chosen, [.day, .all])
+    }
+
     func testTheDateIsAsWideAsTheFrame() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!

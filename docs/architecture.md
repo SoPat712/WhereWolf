@@ -203,6 +203,9 @@ these rules exist because the obvious alternative failed.
   of day, week, month and year the history spans at least 0.95× the stretch in the track's middle nine tenths (a fit
   leaves 4% of the width beside its frame, which on the blended axis can hold hours of a neighboring silence), else All.
   It gives way to a finer one at once but to a coarser one only at 0.8×.
+  The buttons are the system's segmented control (`HistoryFrameSegments`), so the highlight is the system's glass: it
+  lifts under a finger, slides with it and settles with a bounce. A choice stands until the track has zoomed there, then
+  the highlight says what the track shows. Tapping the lit button fits its frame again.
   While browsing, the map masks routes outside that frame's calendar interval, including raw points, downloaded day
   tracks, arrival ink and trip highlights. All, Live and a history under three hours clear the mask. Masks preserve
   source indices and combine with arrival masks; no recorded fixes are removed.

@@ -195,8 +195,6 @@ private struct TimelinePress: ButtonStyle {
 struct HistoryTimelineHeader: View {
     var history: HistoryPlaybackModel
     var onDate: () -> Void
-    @Namespace private var selection
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var textSize
 
     static let height: CGFloat = 38
@@ -223,43 +221,134 @@ struct HistoryTimelineHeader: View {
             .accessibilityValue(status.title)
             Spacer(minLength: 0)
             if !frames.isEmpty {
-                let selected = HistoryTimelineFrames.selected(status.frame, in: frames)
-                buttons(frames, selected: selected)
-                    .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selected)
+                // By the number of buttons and the text size alone: fitting them beside the date would swap words for
+                // letters as the date's own length changed.
+                HistoryFrameControl(frames: frames, selected: HistoryTimelineFrames.selected(status.frame, in: frames),
+                                    letters: textSize > .large && frames.count > 3) { history.showTimelineFrame($0) }
+                    .fixedSize()
             }
         }
         .padding(.horizontal, 10)
         .frame(height: Self.height)
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
+}
 
-    private func buttons(_ frames: [HistoryRulerFrame], selected: HistoryRulerFrame?) -> some View {
-        // By the number of buttons and the text size alone: fitting them beside the date would swap words for
-        // letters as the date's own length changed.
-        let letters = textSize > .large && frames.count > 3
-        return HStack(spacing: 0) {
-            ForEach(frames, id: \.self) { frame in
-                Button { history.showTimelineFrame(frame) } label: {
-                    Text(letters && frame != .all ? String(frame.rawValue.prefix(1)) : frame.rawValue)
-                        .font(.footnote.weight(frame == selected ? .semibold : .medium))
-                        .foregroundStyle(frame == selected ? .primary : .secondary)
-                        .fixedSize()
-                        .padding(.horizontal, letters ? 11 : frames.count > 4 ? 6 : 8)
-                        .frame(minHeight: 28)
-                        .background {
-                            if frame == selected {
-                                Capsule().fill(Color.drawerChip).matchedGeometryEffect(id: "frame", in: selection)
-                            }
-                        }
-                        .contentShape(.interaction, TimelineTarget())
-                }
-                .buttonStyle(TimelinePress())
-                .accessibilityLabel(frame == .all ? "Show all history" : "Show \(frame.rawValue.lowercased())")
-                .accessibilityAddTraits(frame == selected ? .isSelected : [])
+// The system's segmented control, whose glass lifts under a finger, stretches as it slides and settles with a bounce.
+struct HistoryFrameControl: UIViewRepresentable {
+    var frames: [HistoryRulerFrame]
+    var selected: HistoryRulerFrame?
+    var letters: Bool
+    var onSelect: (HistoryRulerFrame) -> Void
+
+    func makeUIView(context: Context) -> HistoryFrameSegments { HistoryFrameSegments() }
+
+    func updateUIView(_ view: HistoryFrameSegments, context: Context) {
+        view.onSelect = onSelect
+        view.configure(frames: frames, letters: letters)
+        view.show(selected, animated: context.environment.accessibilityReduceMotion == false)
+    }
+}
+
+final class HistoryFrameSegments: UISegmentedControl {
+    var onSelect: (HistoryRulerFrame) -> Void = { _ in }
+    private var frames: [HistoryRulerFrame] = []
+    private var letters: Bool?
+    private var shown: HistoryRulerFrame?
+    private var pressed: Int?
+    // The track names a new frame once its zoom has settled; until then the finger's choice stands.
+    private var choiceHolds = false
+    private var release: DispatchWorkItem?
+
+    init() {
+        super.init(frame: .zero)
+        apportionsSegmentWidthsByContent = true
+        addTarget(self, action: #selector(choose), for: .valueChanged)
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(frames: [HistoryRulerFrame], letters: Bool) {
+        guard frames != self.frames || letters != self.letters else { return }
+        self.frames = frames
+        self.letters = letters
+        let size = UIFont.preferredFont(forTextStyle: .footnote).pointSize
+        let font = UIFont.systemFont(ofSize: size, weight: .medium), bold = UIFont.systemFont(ofSize: size, weight: .semibold)
+        setTitleTextAttributes([.font: font, .foregroundColor: UIColor.secondaryLabel], for: .normal)
+        setTitleTextAttributes([.font: bold, .foregroundColor: UIColor.label], for: .selected)
+        removeAllSegments()
+        for (index, frame) in frames.enumerated() {
+            let title = letters && frame != .all ? String(frame.rawValue.prefix(1)) : frame.rawValue
+            insertSegment(withTitle: title, at: index, animated: false)
+            setWidth(ceil((title as NSString).size(withAttributes: [.font: bold]).width) + (letters ? 22 : 14), forSegmentAt: index)
+        }
+        selectedSegmentIndex = shown.flatMap { frames.firstIndex(of: $0) } ?? UISegmentedControl.noSegment
+        invalidateIntrinsicContentSize()
+    }
+
+    func show(_ frame: HistoryRulerFrame?, animated: Bool) {
+        shown = frame
+        guard !choiceHolds, !isTracking else { return }
+        let index = frame.flatMap { frames.firstIndex(of: $0) } ?? UISegmentedControl.noSegment
+        guard index != selectedSegmentIndex else { return }
+        guard animated, window != nil else { selectedSegmentIndex = index; return }
+        UIView.animate(withDuration: 0.4, delay: 0, usingSpringWithDamping: 0.78, initialSpringVelocity: 0,
+                       options: [.allowUserInteraction, .beginFromCurrentState]) {
+            self.selectedSegmentIndex = index
+            self.layoutIfNeeded()
+        }
+    }
+
+    // A tap on the frame already chosen reports no change, but fits that frame again after a pinch.
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pressed = selectedSegmentIndex
+        super.touchesBegan(touches, with: event)
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        if let pressed, pressed == selectedSegmentIndex, touches.contains(where: { bounds.contains($0.location(in: self)) }) { choose() }
+        pressed = nil
+    }
+
+    private final class SpokenSegment: UIAccessibilityElement {
+        var press: () -> Void = {}
+        override func accessibilityActivate() -> Bool { press(); return true }
+    }
+
+    // Large text leaves a letter on each segment; VoiceOver still says the word.
+    override var accessibilityElements: [Any]? {
+        get {
+            guard letters == true else { return super.accessibilityElements }
+            var left: CGFloat = 0
+            return frames.enumerated().map { index, frame in
+                let element = SpokenSegment(accessibilityContainer: self), width = widthForSegment(at: index)
+                element.accessibilityLabel = frame.rawValue
+                element.accessibilityTraits = index == selectedSegmentIndex ? [.button, .selected] : .button
+                element.accessibilityFrameInContainerSpace = CGRect(x: left, y: 0, width: width, height: bounds.height)
+                element.press = { [weak self] in self?.selectedSegmentIndex = index; self?.choose() }
+                left += width
+                return element
             }
         }
-        .padding(2)
-        .background(Color.drawerChip.opacity(0.6), in: Capsule())
+        set { super.accessibilityElements = newValue }
+    }
+
+    @objc private func choose() {
+        guard frames.indices.contains(selectedSegmentIndex) else { return }
+        pressed = nil
+        choiceHolds = true
+        release?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.choiceHolds = false
+            self.show(self.shown, animated: true)
+        }
+        release = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+        onSelect(frames[selectedSegmentIndex])
     }
 }
 
