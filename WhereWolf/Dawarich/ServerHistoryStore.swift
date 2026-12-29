@@ -87,7 +87,8 @@ enum ServerHistoryPlan {
         while day <= last {
             result.append(day)
             guard let next = calendar.date(byAdding: .day, value: 1, to: day), next > day else { break }
-            day = next
+            // Where clocks change at midnight a day starts at 1:00, and the one after it at 0:00 again.
+            day = calendar.startOfDay(for: next)
         }
         return result
     }
@@ -298,8 +299,10 @@ final class ServerHistoryStore: ServerHistorySource {
         return loading
     }
 
-    func daySummary(on date: Date) -> ServerHistoryDay? {
-        let day = calendar.startOfDay(for: date)
+    func daySummary(on date: Date) -> ServerHistoryDay? { summary(ofDay: calendar.startOfDay(for: date)) }
+
+    // Planning asks for every day of a long history after each request, always by its midnight.
+    private func summary(ofDay day: Date) -> ServerHistoryDay? {
         let index = HistoryLandmarks.lowerBound(days.count) { days[$0].day >= day }
         return index < days.count && days[index].day == day ? days[index] : nil
     }
@@ -539,7 +542,7 @@ final class ServerHistoryStore: ServerHistorySource {
             guard lower <= upper else { return }
             for day in ServerHistoryPlan.orderedDays(ServerHistoryPlan.days(in: lower...upper, calendar: calendar),
                                                      around: demand.needle, calendar: calendar, direction: demand.direction) {
-                let summary = daySummary(on: day)
+                let summary = self.summary(ofDay: day)
                 let raw = demand.resolution == .points
                 if (raw || (demand.resolution == .days && summary?.state == .loaded)) && !hydrated.contains(day) {
                     add(.hydrate(day), level: level, needle: demand.needle, direction: demand.direction)
@@ -604,14 +607,15 @@ final class ServerHistoryStore: ServerHistorySource {
         if remoteEnabled {
             var day = today
             while day >= first {
-                if daySummary(on: day)?.hasSummary != true || (day == today && !refreshedToday) {
+                if summary(ofDay: day)?.hasSummary != true || (day == today && !refreshedToday) {
                     let work = Work.summary(day)
                     if (retryAfter[work] ?? .distantPast) <= clock() {
                         add(work, level: 90, needle: today, direction: -1); break
                     }
                 }
                 guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-                day = previous
+                // Where clocks change at midnight a day starts at 1:00, and the one before it still at 0:00.
+                day = calendar.startOfDay(for: previous)
             }
         }
         return candidates.sorted {

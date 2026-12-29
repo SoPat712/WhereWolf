@@ -809,6 +809,16 @@ final class ServerHistoryCacheTests: XCTestCase {
 }
 
 final class ServerHistoryPlanTests: XCTestCase {
+    func testDaysStartWhereTheClockSaysAfterAMidnightChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Santiago"))
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 9, day: 1)))
+        let days = ServerHistoryPlan.days(in: start...start.addingTimeInterval(12 * 86_400), calendar: calendar)
+        XCTAssertGreaterThan(days.count, 10)
+        XCTAssertTrue(days.contains { calendar.component(.hour, from: $0) == 1 }, "September 6 has no midnight")
+        XCTAssertEqual(days, days.map { calendar.startOfDay(for: $0) })
+    }
+
     private var calendar: Calendar {
         var value = Calendar(identifier: .gregorian)
         value.timeZone = TimeZone(identifier: "America/New_York")!
