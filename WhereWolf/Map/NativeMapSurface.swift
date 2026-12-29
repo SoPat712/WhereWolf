@@ -164,7 +164,10 @@ private final class MapContactRecognizer: UIGestureRecognizer {
     }
 }
 
-private final class AttributionMapView: MKMapView {
+final class AttributionMapView: MKMapView {
+    var onRendered: (() -> Void)?
+    var onRegionChange: (() -> Void)?
+
     private final class Credit {
         weak var view: UIView?
         let transform: CGAffineTransform
@@ -554,19 +557,30 @@ struct NativeMapSurface: UIViewRepresentable {
                                  statusHeight: (map.delegate as? Coordinator)?.parent.replayStatusHeight ?? 0)
     }
 
-    // What a rebuilt map takes over from the one released in the background.
+    // What a rebuilt map takes over from the one before it.
     struct Resume {
         let bounds: CGRect
         let camera: MKMapCamera
         fileprivate let replayLiveDistance: CLLocationDistance?
         fileprivate let liveRulerBaseDistance: CLLocationDistance?
+        // Set when the map is swapped on screen: the new one goes on with the old one's fits instead of making its own.
+        fileprivate let framing: ((Coordinator) -> Void)?
     }
 
     @MainActor static var resume: Resume?
 
-    @MainActor static func resumeState(of map: MKMapView) -> Resume? {
+    @MainActor static func resumeState(of map: MKMapView, keepsFraming: Bool = false) -> Resume? {
         guard let coordinator = map.delegate as? Coordinator, map.bounds.width > 0, map.bounds.height > 0 else { return nil }
-        return coordinator.resumeState(on: map)
+        return coordinator.resumeState(on: map, keepsFraming: keepsFraming)
+    }
+
+    /// What the map shows, or nil while a touch or a camera move is under way.
+    struct Stillness: Equatable {
+        let latitude, longitude, distance, heading, position: Double
+    }
+
+    @MainActor static func stillness(of map: MKMapView) -> Stillness? {
+        (map.delegate as? Coordinator)?.stillness(on: map)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -885,9 +899,48 @@ struct NativeMapSurface: UIViewRepresentable {
             }
         }
 
-        func resumeState(on map: MKMapView) -> Resume {
+        func stillness(on map: MKMapView) -> Stillness? {
+            guard !hasMapContact, !mapRendering, !cameraActionAnimating, cameraTransition == nil,
+                  rulerScaleFrame == nil, rulerZoomLink == nil, rollUpRenderWait == nil, rollUpShrinkLink == nil else { return nil }
+            return Stillness(latitude: map.camera.centerCoordinate.latitude, longitude: map.camera.centerCoordinate.longitude,
+                             distance: map.camera.centerCoordinateDistance, heading: map.camera.heading,
+                             position: parent.replayPosition)
+        }
+
+        func resumeState(on map: MKMapView, keepsFraming: Bool = false) -> Resume {
             Resume(bounds: map.bounds, camera: map.camera.copy() as! MKMapCamera,
-                   replayLiveDistance: replayLiveDistance, liveRulerBaseDistance: liveRulerBaseDistance)
+                   replayLiveDistance: replayLiveDistance, liveRulerBaseDistance: liveRulerBaseDistance,
+                   framing: keepsFraming ? framing() : nil)
+        }
+
+        private func framing() -> (Coordinator) -> Void {
+            let request = request, interacting = interacting, destination = cameraDestination
+            let holds = holdsCameraForPublication, held = publicationCameraCoordinate
+            let ruler = scaledRuler, base = rulerBaseDistance, pitch = rulerPitch, distance = rulerDistance
+            let fitPosition = rulerFitPosition, liveFit = rulerLiveFitID, coordinate = rulerCoordinate
+            let suspended = rulerZoomWasSuspended, heading = replayHeading, overview = overviewFit
+            let flight = flightFraming, phase = flightCameraPhase, flightFit = flightFit, rotated = mapRotated
+            return { next in
+                next.request = request
+                next.interacting = interacting
+                next.cameraDestination = destination
+                next.holdsCameraForPublication = holds
+                next.publicationCameraCoordinate = held
+                next.scaledRuler = ruler
+                next.rulerBaseDistance = base
+                next.rulerPitch = pitch
+                next.rulerDistance = distance
+                next.rulerFitPosition = fitPosition
+                next.rulerLiveFitID = liveFit
+                next.rulerCoordinate = coordinate
+                next.rulerZoomWasSuspended = suspended
+                next.replayHeading = heading
+                next.overviewFit = overview
+                next.flightFraming = flight
+                next.flightCameraPhase = phase
+                next.flightFit = flightFit
+                next.mapRotated = rotated
+            }
         }
 
         func resume(_ state: Resume, on map: MKMapView) {
@@ -896,6 +949,7 @@ struct NativeMapSurface: UIViewRepresentable {
             hasInitialCamera = true
             // Following continues at the next fix, without the flight that starts following.
             if !parent.replayActive, parent.position.followsUserLocation { request = .follow }
+            state.framing?(self)
             map.setCamera(state.camera, animated: false)
         }
 
@@ -2877,6 +2931,7 @@ struct NativeMapSurface: UIViewRepresentable {
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
             noteRegionChange(on: mapView)
             alignMarkers(on: mapView)
+            (mapView as? AttributionMapView)?.onRegionChange?()
             // Reported only when it changes, not every frame.
             let rotated = NativeMapSurface.isRotated(heading: mapView.camera.heading)
             guard rotated != mapRotated else { return }
@@ -2897,6 +2952,7 @@ struct NativeMapSurface: UIViewRepresentable {
             flightRenderLog.rendered(fully: fullyRendered, at: CACurrentMediaTime())
 #endif
             replayDisplay?.renderingFinished(fullyRendered: fullyRendered)
+            if fullyRendered { (mapView as? AttributionMapView)?.onRendered?() }
             if let wait = rollUpRenderWait, wait.began, fullyRendered {
                 wait.work.cancel()
                 rollUpRenderWait = nil

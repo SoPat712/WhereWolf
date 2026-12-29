@@ -1164,8 +1164,110 @@ final class MapReleaseTests: XCTestCase {
                         center: CLLocationCoordinate2D(latitude: 45.5, longitude: -122.6))
     }
 
+    // MapKit keeps the tiles of every place it has shown, so a memory warning swaps the map while the app is open.
+    func testMemoryWarningReplacesTheMapAndKeepsItsCamera() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        try await settle { scene.activationState == .foregroundActive }
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let center = CLLocationCoordinate2D(latitude: 45.5, longitude: -122.6)
+        let host = FullScreenMapHost(rootView: AnyView(NativeMapSurface(
+            position: .camera(MapCamera(centerCoordinate: center, distance: 3_000)), mapType: .standard, coordinates: [],
+            replayPosition: 0, selectedTitle: "Recorded point", scenePhase: .active, pageActive: true,
+            onCameraChange: { _, _ in }, onInteraction: {}, previewOffline: true)))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previous?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        try await settle { host.currentMap() != nil }
+        weak var old = host.currentMap()
+        let distance = try XCTUnwrap(old?.camera.centerCoordinateDistance)
+        XCTAssertEqual(host.freshMemory, 0, "Scrolling right after launch must not count as what the app normally uses")
+
+        NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: UIApplication.shared)
+        XCTAssertEqual(host.view.subviews.count, 2, "A picture of the old map covers the new one while it draws")
+        try await settle { old == nil }
+        XCTAssertNil(old)
+        do {
+            let map = try XCTUnwrap(host.currentMap())
+            XCTAssertEqual(map.camera.centerCoordinateDistance, distance, accuracy: distance * 0.01)
+            XCTAssertEqual(map.camera.centerCoordinate.latitude, center.latitude, accuracy: 0.0005)
+        }
+
+        _ = host.view.hitTest(CGPoint(x: host.view.bounds.midX, y: host.view.bounds.midY), with: nil)
+        try await settle { host.view.subviews.count == 1 }
+        XCTAssertEqual(host.view.subviews.count, 1, "A touch shows the map at once")
+        XCTAssertGreaterThan(host.freshMemory, 0)
+
+        for swap in 1...5 {
+            weak var last = host.currentMap()
+            host.refreshMap()
+            try await settle { last == nil }
+            XCTAssertNil(last, "Swap \(swap) kept the old map")
+            _ = host.view.hitTest(CGPoint(x: host.view.bounds.midX, y: host.view.bounds.midY), with: nil)
+            try await settle { host.view.subviews.count == 1 }
+        }
+    }
+
+    // New points can leave a day's map at an older zoom until the next move; a swap must not be that move.
+    func testReplacedMapKeepsTheFramingOnScreenInsteadOfFittingAgain() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        try await settle { scene.activationState == .foregroundActive }
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let points = (0..<200).map {
+            RecordedLocation(id: Int64($0), timestamp: start.addingTimeInterval(Double($0 * 600)),
+                             latitude: 45 + Double($0) / 200, longitude: -122)
+        }
+        let host = FullScreenMapHost(rootView: AnyView(NativeMapSurface(
+            position: .camera(MapCamera(centerCoordinate: points[100].coordinate, distance: 2_000)), mapType: .standard,
+            coordinates: [], replayRoute: ReplayRouteGeometry(points: points), replayPosition: 100, replayActive: true,
+            replayFollowing: true, replayFollowDistance: 2_000, rulerZoom: ReplayRulerHold(pointsPerBar: 5, visibleBars: 20),
+            selected: points[100].coordinate, selectedTitle: "Recorded point", scenePhase: .active, pageActive: true,
+            onCameraChange: { _, _ in }, onInteraction: {}, previewOffline: true)))
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            previous?.makeKey()
+        }
+        host.view.layoutIfNeeded()
+        try await settle { host.currentMap().map { $0.camera.centerCoordinateDistance > 10_000 && NativeMapSurface.stillness(of: $0) != nil } == true }
+        weak var old = host.currentMap()
+        let shown: CLLocationDistance = 400_000
+        do {
+            let camera = try XCTUnwrap(old?.camera.copy() as? MKMapCamera)
+            camera.centerCoordinateDistance = shown
+            old?.setCamera(camera, animated: false)
+        }
+
+        host.refreshMap()
+        for _ in 0..<15 {
+            let map = try XCTUnwrap(host.currentMap())
+            XCTAssertFalse(map === old)
+            XCTAssertEqual(map.camera.centerCoordinateDistance, shown, accuracy: shown * 0.02)
+            XCTAssertEqual(map.camera.centerCoordinate.latitude, points[100].coordinate.latitude, accuracy: 0.02)
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    func testOnlyAMapThatHasGrownIsReplaced() {
+        XCTAssertTrue(FullScreenMapHost.needsFreshMap(used: 900, fresh: 0), "The first map after launch")
+        XCTAssertFalse(FullScreenMapHost.needsFreshMap(used: 499, fresh: 250))
+        XCTAssertTrue(FullScreenMapHost.needsFreshMap(used: 500, fresh: 250))
+        XCTAssertFalse(FullScreenMapHost.needsFreshMap(used: 650, fresh: 480), "The rest of the app holds the memory")
+        XCTAssertTrue(FullScreenMapHost.needsFreshMap(used: 680, fresh: 480))
+    }
+
     private func check(position: MapCameraPosition, center: CLLocationCoordinate2D) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        // Run first after launch, the scene's own activation would bring the released map back halfway through.
+        try await settle { scene.activationState == .foregroundActive }
+        XCTAssertEqual(scene.activationState, .foregroundActive)
         let previous = scene.windows.first(where: \.isKeyWindow)
         func root(_ type: MKMapType) -> AnyView {
             AnyView(NativeMapSurface(position: position, mapType: type, coordinates: [], replayPosition: 0,

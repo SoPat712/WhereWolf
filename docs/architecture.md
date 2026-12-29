@@ -863,7 +863,13 @@ these rules exist because the obvious alternative failed.
   the view. The map is rebuilt from the latest root view on the application's
   foreground notification (built on the scene's earlier one, it never draws tiles),
   taking the released map's camera and Live zoom through `NativeMapSurface.resume`
-  and continuing to follow without a flight. Raw
+  and continuing to follow without a flight. MapKit frees nothing on a memory warning
+  either, so on a warning, or once the app uses 500 MB and the map has been still for two
+  seconds, the host swaps the map in the foreground the same way. A picture of the old map
+  goes up before it is released and fades once the new one has drawn; a touch or a camera
+  move takes it away at once. Another swap waits until the app has grown 200 MB beyond
+  what it used with the new map. Outside App Store builds, `-WhereWolfMapSwapPreview YES`
+  swaps the map every time it comes to rest. Raw
   locations, recorded history and tracking settings do not use these display values.
   Keep MapKit's native credit and working Legal link at the top left, just under
   the clock on phones with a tall status area. Keep the

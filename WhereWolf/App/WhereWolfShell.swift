@@ -678,11 +678,32 @@ final class FullScreenMapHost: UIViewController {
     var onUserLocation: ((CLLocation?) -> Void)?
     // Long enough that a quick look at another app keeps the map as it is.
     static let releaseDelay: TimeInterval = 10
+    // Without a connection a map may never finish drawing.
+    static let coverLimit: TimeInterval = 4
+    // A fully drawn map still fades its place names in.
+    static let labelFade: TimeInterval = 0.5
+    static let stillDelay: TimeInterval = 2
+    // In megabytes. A new map settles at 230 to 350; an old one has passed 1,000.
+    static let memoryLimit = 500
+    static let memoryGrowth = 200
+
+    static func needsFreshMap(used: Int, fresh: Int) -> Bool {
+#if !WHEREWOLF_APP_STORE
+        if UserDefaults.standard.bool(forKey: "WhereWolfMapSwapPreview") { return true }
+#endif
+        // Memory that a new map did not free belongs to something else; swapping again would not help.
+        return used >= max(memoryLimit, fresh + memoryGrowth)
+    }
 
     private var host: UIHostingController<AnyView>?
     private var releasedRoot: AnyView?
     private var releaseTimer: DispatchWorkItem?
     private var releaseTask = UIBackgroundTaskIdentifier.invalid
+    private var cover: UIView?
+    private var coveredCamera: MKMapCamera?
+    private var stillCheck: DispatchWorkItem?
+    // What the app used just after the last swap. Zero until then: a first map has no earlier one to compare with.
+    private(set) var freshMemory = 0
     private weak var observedMap: MKMapView?
     private var locationObservation: NSKeyValueObservation?
     private var drawerTop: CGFloat?
@@ -707,6 +728,8 @@ final class FullScreenMapHost: UIViewController {
                            name: UIApplication.willEnterForegroundNotification, object: nil)
         center.addObserver(self, selector: #selector(sceneActivated(_:)),
                            name: UIScene.didActivateNotification, object: nil)
+        center.addObserver(self, selector: #selector(refreshMap),
+                           name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -714,7 +737,11 @@ final class FullScreenMapHost: UIViewController {
 
     override func loadView() {
         let surface = FullScreenMapTouchView(frame: .zero)
-        surface.onMapFound = { [weak self] in self?.observeLocation(on: $0) }
+        surface.onMapFound = { [weak self] in
+            self?.observeLocation(on: $0)
+            self?.observeDrawing(of: $0)
+        }
+        surface.onTouch = { [weak self] in self?.uncover(animated: false) }
         view = surface
     }
 
@@ -726,7 +753,7 @@ final class FullScreenMapHost: UIViewController {
     private func attach(_ host: UIHostingController<AnyView>) {
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(host.view)
+        view.insertSubview(host.view, at: 0)
         NSLayoutConstraint.activate([
             host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -784,9 +811,74 @@ final class FullScreenMapHost: UIViewController {
         releaseTask = .invalid
     }
 
-    func releaseMap() {
+    // MapKit keeps the tiles and labels of every place it has shown and drops nothing when memory runs low, so a new
+    // map takes over behind a picture of the old one.
+    @objc func refreshMap() {
+        guard cover == nil, host != nil, view.window?.windowScene?.activationState == .foregroundActive,
+              let map = currentMap(), let picture = view.snapshotView(afterScreenUpdates: false) else { return }
+        FieldLog.event("map", ["state": "refreshed", "memoryMB": MemoryUse.current().total])
+        coveredCamera = map.camera.copy() as? MKMapCamera
+        picture.isUserInteractionEnabled = false
+        picture.accessibilityElementsHidden = true
+        // On screen before the old map goes: releasing it draws a frame.
+        view.addSubview(picture)
+        cover = picture
+        releaseMap(keepsFraming: true)
+        restoreMap()
+        uncover(after: Self.coverLimit)
+    }
+
+    private func uncover(after delay: TimeInterval) {
+        guard let picture = cover else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak picture] in
+            guard let self, let picture, self.cover === picture else { return }
+            self.uncover(animated: true)
+        }
+    }
+
+    private func uncover(animated: Bool) {
+        guard let picture = cover else { return }
+        cover = nil
+        coveredCamera = nil
+        freshMemory = MemoryUse.current().total
+        guard animated else { return picture.removeFromSuperview() }
+        UIView.animate(withDuration: 0.2, animations: { picture.alpha = 0 }) { _ in picture.removeFromSuperview() }
+    }
+
+    private func observeDrawing(of map: MKMapView) {
+        guard let map = map as? AttributionMapView else { return }
+        map.onRendered = { [weak self] in
+            self?.uncover(after: Self.labelFade)
+            self?.checkMemoryOnceStill()
+        }
+        map.onRegionChange = { [weak self, weak map] in
+            guard let self, let map, let from = self.coveredCamera else { return }
+            let moved = MKMapPoint(from.centerCoordinate).distance(to: MKMapPoint(map.camera.centerCoordinate))
+            let distance = max(1, from.centerCoordinateDistance)
+            // The picture shows where the map was; once the map moves on it would only hold the screen back.
+            if moved > distance * 0.02 || abs(map.camera.centerCoordinateDistance / distance - 1) > 0.02 {
+                self.uncover(animated: false)
+            }
+        }
+    }
+
+    // The swap takes the main thread for a moment, so it waits until nothing on the map has changed for a while.
+    private func checkMemoryOnceStill() {
+        stillCheck?.cancel()
+        let seen = currentMap().flatMap(NativeMapSurface.stillness)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, let map = self.currentMap(), self.cover == nil else { return }
+            guard Self.needsFreshMap(used: MemoryUse.current().total, fresh: self.freshMemory) else { return }
+            guard let seen, NativeMapSurface.stillness(of: map) == seen else { return self.checkMemoryOnceStill() }
+            self.refreshMap()
+        }
+        stillCheck = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.stillDelay, execute: work)
+    }
+
+    func releaseMap(keepsFraming: Bool = false) {
         guard let host else { return }
-        NativeMapSurface.resume = currentMap().flatMap(NativeMapSurface.resumeState)
+        NativeMapSurface.resume = currentMap().flatMap { NativeMapSurface.resumeState(of: $0, keepsFraming: keepsFraming) }
         releasedRoot = host.rootView
         locationObservation = nil
         host.willMove(toParent: nil)
@@ -801,6 +893,7 @@ final class FullScreenMapHost: UIViewController {
     func restoreMap() {
         guard host == nil, let root = releasedRoot else { return }
         releasedRoot = nil
+        freshMemory = 0
         let host = UIHostingController(rootView: root)
         self.host = host
         attach(host)
@@ -853,10 +946,12 @@ private final class FullScreenMapTouchView: UIView {
     private static let chromeIdentifiers: Set<String> = ["wherewolf.map.controls", "wherewolf.map.compass",
                                                          MapPhotoCardView.identifier]
     var onMapFound: ((MKMapView) -> Void)?
+    var onTouch: (() -> Void)?
     private weak var map: MKMapView?
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard isUserInteractionEnabled, !isHidden, alpha > 0.01, bounds.contains(point) else { return nil }
+        onTouch?()
         let hit = super.hitTest(point, with: event)
         let map = currentMap()
         var ancestor = hit
