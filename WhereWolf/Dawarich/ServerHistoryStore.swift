@@ -837,6 +837,10 @@ final class ServerHistoryStore: ServerHistorySource {
 }
 
 enum ServerHistoryMerge {
+    // Stored fixes count up from zero and the server's down from it; those waiting to upload take the lowest quarter.
+    private static let firstQueuedID = Int64.min
+    static func isRecordedHere(_ id: Int64) -> Bool { id >= 0 || id < Int64.min / 2 }
+
     static func loadQueue(completion: @escaping ([ServerHistoryPoint]) -> Void) {
         GLManager.shared().loadQueuedReplayLocations { rows in
             DispatchQueue.global(qos: .utility).async {
@@ -871,7 +875,7 @@ enum ServerHistoryMerge {
         guard date.timeIntervalSince1970.isFinite, date.timeIntervalSince1970 > 0,
               CLLocationCoordinate2DIsValid(.init(latitude: latitude, longitude: longitude)) else { return nil }
         let hash = SHA256.hash(data: Data(key.utf8)).prefix(8).reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
-        let id = Int64.min + Int64(hash & 0x3fff_ffff_ffff_ffff)
+        let id = firstQueuedID + Int64(hash & 0x3fff_ffff_ffff_ffff)
         let payload = RecordedPayload(format: format, speed: (metadata["speed"] as? NSNumber)?.doubleValue,
             accuracy: ((metadata["horizontal_accuracy"] ?? metadata["acc"]) as? NSNumber)?.doubleValue,
             altitude: ((metadata["altitude"] ?? metadata["alt"]) as? NSNumber)?.doubleValue, device: nil, battery: nil, rawJSON: raw)

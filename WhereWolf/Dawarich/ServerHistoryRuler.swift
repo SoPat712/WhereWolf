@@ -118,7 +118,13 @@ final class ServerHistoryRuler {
         for index in sourcePositions.indices.dropFirst() {
             let start = Double(sourcePositions[index - 1]), end = Double(sourcePositions[index])
             while gap < loadingDays.count, loadingDays[gap].range.upperBound <= start { gap += 1 }
-            if gap < loadingDays.count, loadingDays[gap].range.lowerBound < end { breaks.insert(index) }
+            guard gap < loadingDays.count, loadingDays[gap].range.lowerBound < end else { continue }
+            // Fixes waiting to upload can be older than the phone's own history. Nothing is missing between two in a row;
+            // breaking at each made every fix a line of its own, thousands of them after a long outage, and drew no trail.
+            let previous = points[index - 1], next = points[index]
+            if ServerHistoryMerge.isRecordedHere(previous.id), ServerHistoryMerge.isRecordedHere(next.id),
+               next.timestamp.timeIntervalSince(previous.timestamp) < CoverageReport.gapThreshold { continue }
+            breaks.insert(index)
         }
         routeBreaks = breaks
     }

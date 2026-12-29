@@ -120,6 +120,24 @@ final class ServerHistoryModelTests: XCTestCase {
         XCTAssertEqual(ruler.time(at: index), time)
     }
 
+    func testFixesWaitingToUploadStayOneLineOnDaysStillToDownload() throws {
+        func queued(_ key: Int, _ time: Date) throws -> RecordedLocation {
+            let entry: NSDictionary = ["key": "waiting-\(key)", "record": ["_type": "location", "tst": time.timeIntervalSince1970,
+                                                                         "lat": 40 + Double(key) / 10_000, "lon": -73.0]]
+            return try XCTUnwrap(ServerHistoryMerge.queuedPoint(entry)).location
+        }
+        let start = first.addingTimeInterval(9 * 3_600)
+        let waiting = try (0..<300).map { try queued($0, start.addingTimeInterval(Double($0) * 60 + ($0 >= 200 ? 3_600 : 0))) }
+        XCTAssertTrue(waiting.allSatisfy { ServerHistoryMerge.isRecordedHere($0.id) })
+        XCTAssertTrue(ServerHistoryMerge.isRecordedHere(7)); XCTAssertFalse(ServerHistoryMerge.isRecordedHere(-7))
+        let points = waiting + phone
+        let ruler = ServerHistoryRuler(points: points, phoneStart: phone[0].timestamp, snapshot: snapshot(state: .notDownloaded), now: now)
+        XCTAssertEqual(Array(ruler.routeBreaks), [200, 300], "Only an hour's silence and the days to download break the line")
+        let route = ReplayRoutePresentation(coordinates: points.map(\.coordinate), pointIDs: points.map(\.id), position: 0,
+                                            breaks: ruler.routeBreaks)
+        XCTAssertLessThan(route.sections.count, 10)
+    }
+
     func testRulerKeepsDistinctFixesSharingATimestamp() {
         let points = [point(-1, first), point(-2, first), point(1, now)]
         var loaded = snapshot(state: .loaded)
