@@ -192,6 +192,13 @@ final class AttributionMapView: MKMapView {
             onViewportChange?()
         }
     }
+    // The right edge of a drawer that keeps to the left; nil for one at the bottom.
+    var drawerSide: CGFloat? {
+        didSet {
+            guard drawerSide != oldValue else { return }
+            onViewportChange?()
+        }
+    }
     var onViewportChange: (() -> Void)?
     var onMapLayout: (() -> Void)?
     private var lastViewport: CGRect = .null
@@ -201,7 +208,11 @@ final class AttributionMapView: MKMapView {
     var visibleCenter: CGPoint { center(forDrawerTop: drawerTop) }
 
     private func center(forDrawerTop top: CGFloat?) -> CGPoint {
-        MapViewport.restingCenter(in: bounds, safeTop: bounds.minY + safeAreaInsets.top,
+        if let drawerSide {
+            let clear = MapViewport.besideDrawer(in: bounds, safeArea: safeAreaInsets, edge: drawerSide)
+            return CGPoint(x: clear.midX, y: clear.midY)
+        }
+        return MapViewport.restingCenter(in: bounds, safeTop: bounds.minY + safeAreaInsets.top,
                                   closedDrawerTop: closedDrawerTop, drawerTop: top)
     }
 
@@ -493,6 +504,11 @@ struct NativeMapSurface: UIViewRepresentable {
         if abs((map.closedDrawerTop ?? -.greatestFiniteMagnitude) - top) > 0.1 { map.closedDrawerTop = top }
     }
 
+    @MainActor static func setDrawerSide(_ value: CGFloat?, on map: MKMapView) {
+        guard let map = map as? AttributionMapView, map.drawerSide != value else { return }
+        map.drawerSide = value
+    }
+
     @MainActor static func visibleCenter(on map: MKMapView) -> CGPoint {
         (map as? AttributionMapView)?.visibleCenter
             ?? MapViewport.center(in: map.bounds, safeTop: map.bounds.minY + map.safeAreaInsets.top, drawerTop: nil)
@@ -554,6 +570,7 @@ struct NativeMapSurface: UIViewRepresentable {
     @MainActor static func replayClearRect(on map: MKMapView) -> CGRect {
         MapChrome.replayClearRect(in: map.bounds, safeArea: map.safeAreaInsets,
                                  drawerTop: (map as? AttributionMapView)?.drawerTop,
+                                 drawerSide: (map as? AttributionMapView)?.drawerSide,
                                  statusHeight: (map.delegate as? Coordinator)?.parent.replayStatusHeight ?? 0)
     }
 

@@ -8,6 +8,23 @@ extension MKMapCamera {
     }
 }
 
+// A screen both wide and tall, like an unfolded iPhone Duo's, has room for the map beside the drawer. The drawer
+// keeps to the left there: the unfolded screen has its status bar on the right, and so have the map's buttons.
+enum SideDrawer {
+    static let margin: CGFloat = 16
+    static let readableWidth: CGFloat = 680
+
+    static func width(in size: CGSize) -> CGFloat? {
+        guard size.width >= 760, size.height >= 500, size.width > size.height else { return nil }
+        return min(420, max(360, (size.width * 0.44).rounded()))
+    }
+
+    // Lists read badly across the whole of such a screen, so full pages keep to a column in its middle.
+    static func pageInset(width: CGFloat, safeArea: UIEdgeInsets) -> CGFloat {
+        max(0, ((width - safeArea.left - safeArea.right - readableWidth) / 2).rounded())
+    }
+}
+
 enum MapViewport {
     static func visibleRect(in bounds: CGRect, safeTop: CGFloat, drawerTop: CGFloat?) -> CGRect {
         let top = min(bounds.maxY, max(bounds.minY, safeTop))
@@ -30,6 +47,13 @@ enum MapViewport {
         guard let drawerTop else { return resting }
         let visible = visibleRect(in: bounds, safeTop: safeTop, drawerTop: drawerTop)
         return CGPoint(x: resting.x, y: min(resting.y, max(visible.midY, drawerTop - drawerClearance)))
+    }
+
+    // The part of the map that a drawer at the side leaves free, all the way down.
+    static func besideDrawer(in bounds: CGRect, safeArea: UIEdgeInsets, edge: CGFloat) -> CGRect {
+        let safe = bounds.inset(by: safeArea)
+        let left = min(safe.maxX, max(safe.minX, edge))
+        return CGRect(x: left, y: safe.minY, width: safe.maxX - left, height: bounds.maxY - safe.minY)
     }
 
     // `rotation` is the change in camera heading, in radians. The camera turns about its own center, so

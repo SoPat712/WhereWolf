@@ -43,7 +43,9 @@ struct TrackingActivityWidget: Widget {
             } compactTrailing: {
                 if context.state.appearance == .blank { emptyContent }
                 else if context.isStale { Text("Open").font(.caption) }
-                else if context.state.appearance == .status { Text("On").font(.caption) }
+                else if context.state.appearance == .status {
+                    IslandWidth { Text("On").font(.caption) } narrow: { emptyContent }
+                }
                 else { emptyContent }
             } minimal: {
                 if context.state.appearance == .blank {

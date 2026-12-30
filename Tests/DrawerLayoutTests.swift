@@ -1056,6 +1056,81 @@ final class WhereWolfTabRoutingTests: XCTestCase {
         }
     }
 
+    func testOnAWideTallScreenTheDrawerKeepsToTheSideAndTheMapCentersBesideIt() async throws {
+        let map = AttributionMapView()
+        try await withShell(map: map) { shell, panel, _ in
+            let window = try XCTUnwrap(shell.view.window)
+            let phone = window.frame
+            let phoneCenter = map.visibleCenter
+            XCTAssertNil(panel.sideEdge)
+            XCTAssertEqual(panel.currentBarGeometry().frame.midX, phone.midX, accuracy: 0.5)
+
+            // An unfolded iPhone Duo. Its drawer must not cross the fold in the middle.
+            window.frame = CGRect(x: 0, y: 0, width: 951, height: 669)
+            window.traitOverrides.horizontalSizeClass = .regular
+            window.traitOverrides.verticalSizeClass = .regular
+            shell.view.layoutIfNeeded()
+            try await self.waitForLayout(panel)
+            let edge = try XCTUnwrap(panel.sideEdge)
+            let open = panel.currentBarGeometry().frame
+            XCTAssertEqual(open.minX, panel.view.safeAreaInsets.left + SideDrawer.margin, accuracy: 0.5)
+            XCTAssertEqual(open.maxX, edge, accuracy: 0.5)
+            XCTAssertLessThan(open.maxX, window.bounds.midX)
+            let center = map.visibleCenter
+            XCTAssertEqual(center.x, (edge + map.bounds.maxX - map.safeAreaInsets.right) / 2, accuracy: 1)
+            XCTAssertGreaterThan(NativeMapSurface.replayClearRect(on: map).minX, open.maxX)
+            XCTAssertGreaterThan(NativeMapSurface.replayClearRect(on: map).maxY, open.minY)
+
+            let grabber = try XCTUnwrap(self.findGrabber(in: panel.view))
+            grabber.accessibilityDecrement()
+            try await self.waitForLayout(panel)
+            let closed = panel.currentBarGeometry().frame
+            XCTAssertLessThan(closed.width, open.width)
+            XCTAssertEqual(closed.midX, open.midX, accuracy: 0.5)
+            XCTAssertEqual(panel.closedBarGeometry().frame.midX, open.midX, accuracy: 0.5)
+            XCTAssertEqual(map.visibleCenter, center)  // Moving the drawer leaves the map where it is.
+
+            self.update(shell, selection: 2, map: map)
+            shell.view.layoutIfNeeded()
+            let page = try XCTUnwrap(shell.selectedViewController)
+            let safe = page.view.bounds.inset(by: page.view.safeAreaInsets)
+            XCTAssertEqual(safe.width, SideDrawer.readableWidth, accuracy: 2)
+            XCTAssertEqual(safe.midX, page.view.bounds.midX, accuracy: 2)
+            if #available(iOS 26.0, *) {  // The drawer's tabs land on the system's only when both stack symbol and title.
+                let items = SystemTabBarGeometry.itemFrames(in: shell.tabBar, container: shell.view)
+                XCTAssertFalse(items.isEmpty)
+                for item in items { XCTAssertEqual(item.height, DrawerTabStrip.cellHeight, accuracy: 1) }
+            }
+            self.update(shell, selection: 0, map: map)
+            try await self.waitForLayout(panel)
+
+            window.frame = phone
+            window.traitOverrides.remove(UITraitHorizontalSizeClass.self)
+            window.traitOverrides.remove(UITraitVerticalSizeClass.self)
+            shell.view.layoutIfNeeded()
+            try await self.waitForLayout(panel)
+            XCTAssertNil(panel.sideEdge)
+            XCTAssertEqual(panel.currentBarGeometry().frame.midX, phone.midX, accuracy: 0.5)
+            XCTAssertEqual(map.visibleCenter.x, phoneCenter.x, accuracy: 0.5)
+            XCTAssertEqual(page.additionalSafeAreaInsets, .zero)
+        }
+    }
+
+    func testOnlyScreensBothWideAndTallPutTheDrawerAtTheSide() {
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402), CGSize(width: 669, height: 951),
+                     CGSize(width: 700, height: 600), .zero] {
+            XCTAssertNil(SideDrawer.width(in: size), "\(size)")
+        }
+        XCTAssertEqual(SideDrawer.width(in: CGSize(width: 951, height: 669)), 418)
+        XCTAssertEqual(SideDrawer.width(in: CGSize(width: 1366, height: 1024)), 420)
+        XCTAssertEqual(SideDrawer.width(in: CGSize(width: 780, height: 600)), 360)
+        XCTAssertEqual(SideDrawer.pageInset(width: 402, safeArea: .zero), 0)
+        XCTAssertEqual(SideDrawer.pageInset(width: 951, safeArea: UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 51)), 110)
+        let clear = MapViewport.besideDrawer(in: CGRect(x: 0, y: 0, width: 951, height: 669),
+                                             safeArea: UIEdgeInsets(top: 20, left: 0, bottom: 21, right: 51), edge: 434)
+        XCTAssertEqual(clear, CGRect(x: 434, y: 20, width: 466, height: 649))
+    }
+
     func testAddingInsightsPreservesCollapsedMapAndRemovingItPreservesSettings() async throws {
         try await withShell { shell, panel, _ in
             let grabber = try XCTUnwrap(self.findGrabber(in: panel.view))
@@ -1094,11 +1169,10 @@ final class WhereWolfTabRoutingTests: XCTestCase {
         }
     }
 
-    private func withShell(settleDrawer: Bool = true,
+    private func withShell(map: MKMapView = MKMapView(), settleDrawer: Bool = true,
                            _ run: (WhereWolfShellController, MapControlPanelController, MKMapView) async throws -> Void) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let previous = scene.windows.first(where: \.isKeyWindow)
-        let map = MKMapView()
         let shell = WhereWolfShellController(
             map: AnyView(ShellTestMap(map: map)), controls: AnyView(Text("Controls").frame(height: 100)),
             settings: AnyView(NavigationStack { Text("Settings") }), selection: 0, controlsID: 0, onSelect: { _ in }

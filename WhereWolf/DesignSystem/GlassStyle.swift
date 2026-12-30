@@ -389,11 +389,12 @@ enum MapChrome {
     }
 
     static func replayClearRect(in bounds: CGRect, safeArea: UIEdgeInsets, drawerTop: CGFloat?,
-                                statusHeight: CGFloat = 0) -> CGRect {
-        let safe = bounds.inset(by: safeArea)
+                                drawerSide: CGFloat? = nil, statusHeight: CGFloat = 0) -> CGRect {
+        var safe = bounds.inset(by: safeArea)
+        if let drawerSide { safe = safe.intersection(MapViewport.besideDrawer(in: bounds, safeArea: safeArea, edge: drawerSide)) }
         let top = max(safe.minY + topInset + statusHeight,
                       bounds.minY + attributionTop(safeTop: safeArea.top) + attributionHeight)
-        let bottom = min(safe.maxY, drawerTop ?? safe.maxY)
+        let bottom = min(safe.maxY, drawerSide == nil ? drawerTop ?? safe.maxY : safe.maxY)
         let right = safe.maxX - edge - width
         let rect = CGRect(x: safe.minX + edge, y: top,
                           width: max(0, right - safe.minX - edge), height: max(0, bottom - top))

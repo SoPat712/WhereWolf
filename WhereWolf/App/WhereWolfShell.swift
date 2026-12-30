@@ -136,6 +136,9 @@ final class WhereWolfShellController: UITabBarController, UITabBarControllerDele
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
         tabBar.accessibilityIdentifier = "wherewolf.system.tabs"
+        // On wide screens iOS puts tab titles beside their symbols. The drawer's tabs, which turn into these, keep them below.
+        tabBar.traitOverrides.horizontalSizeClass = .compact
+        tabBar.traitOverrides.verticalSizeClass = .regular
         install(mapHost, in: mapPage)
         install(panel, in: self)
 #if targetEnvironment(simulator)
@@ -190,6 +193,7 @@ final class WhereWolfShellController: UITabBarController, UITabBarControllerDele
 #endif
         if setupPresented { panel.view.isHidden = true }
         updateMapClearance(panel.currentGeometry().top)
+        updatePageInsets()
         guard !updatingBar, view.bounds.size != barLayoutSize else { return }
         barLayoutSize = view.bounds.size
         if currentSelection >= 2 {
@@ -401,6 +405,7 @@ final class WhereWolfShellController: UITabBarController, UITabBarControllerDele
 
     private func updateMapClosedTop() {
         guard isViewLoaded, currentSelection >= 0, currentSelection < 2, let collapsedTop else { return }
+        mapHost.setDrawerSide(panel.sideEdge.map { mapHost.view.convert(CGPoint(x: $0, y: 0), from: panel.view).x })
         mapHost.setClosedDrawerTop(mapHost.view.convert(CGPoint(x: 0, y: collapsedTop), from: panel.view).y)
     }
 
@@ -409,6 +414,13 @@ final class WhereWolfShellController: UITabBarController, UITabBarControllerDele
         updateMapClosedTop()
         let point = mapHost.view.convert(CGPoint(x: 0, y: top), from: panel.view)
         mapHost.setDrawerTop(point.y)
+    }
+
+    private func updatePageInsets() {
+        let inset = SideDrawer.pageInset(width: view.bounds.width, safeArea: view.safeAreaInsets)
+        for host in [settingsHost, insightsHost] where host.additionalSafeAreaInsets.left != inset {
+            host.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: inset, bottom: 0, right: inset)
+        }
     }
 
     private func install(_ child: UIViewController, in parent: UIViewController) {
@@ -708,6 +720,7 @@ final class FullScreenMapHost: UIViewController {
     private var locationObservation: NSKeyValueObservation?
     private var drawerTop: CGFloat?
     private var closedDrawerTop: CGFloat?
+    private var drawerSide: CGFloat?
 
     var rootView: AnyView {
         get { host?.rootView ?? releasedRoot ?? AnyView(EmptyView()) }
@@ -921,8 +934,14 @@ final class FullScreenMapHost: UIViewController {
         updateMapClearance()
     }
 
+    func setDrawerSide(_ edge: CGFloat?) {
+        drawerSide = edge
+        updateMapClearance()
+    }
+
     private func updateMapClearance() {
         guard let map = currentMap() else { return }
+        NativeMapSurface.setDrawerSide(drawerSide.map { map.convert(CGPoint(x: $0, y: 0), from: view).x }, on: map)
         if let closedDrawerTop {
             NativeMapSurface.setClosedDrawerTop(map.convert(CGPoint(x: 0, y: closedDrawerTop), from: view).y, on: map)
         }

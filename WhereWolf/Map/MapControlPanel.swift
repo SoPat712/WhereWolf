@@ -617,12 +617,27 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
         return safeBottom > 0 ? max(8, safeBottom - 26) : 8
     }
 
+    private var sideWidth: CGFloat? { SideDrawer.width(in: view.bounds.size) }
+
+    private var sideLeft: CGFloat {
+        max(view.safeAreaInsets.left, view.window?.safeAreaInsets.left ?? 0) + SideDrawer.margin
+    }
+
+    // Where a drawer at the side ends; nil while the drawer is at the bottom, in the middle.
+    var sideEdge: CGFloat? { sideWidth.map { sideLeft + $0 } }
+
+    private var restingCenterOffset: CGFloat {
+        sideWidth.map { sideLeft + $0 / 2 - view.bounds.midX } ?? 0
+    }
+
     private func expandedWidth() -> CGFloat {
-        max(1, min(maximumWidth, (view.bounds.width * expandedWidthRatio).rounded()))
+        if let sideWidth { return sideWidth }
+        return max(1, min(maximumWidth, (view.bounds.width * expandedWidthRatio).rounded()))
     }
 
     private func collapsedWidth() -> CGFloat {
-        min(expandedWidth(), (view.bounds.width * collapsedWidthRatio).rounded())
+        if let sideWidth { return (sideWidth * collapsedWidthRatio / expandedWidthRatio).rounded() }
+        return min(expandedWidth(), (view.bounds.width * collapsedWidthRatio).rounded())
     }
 
     // The drawer widens with the drag, from a compact tab capsule to a near full-width sheet.
@@ -676,7 +691,7 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
 
     private func applyProgress(height: CGFloat,
                                detents: (collapsed: CGFloat, expanded: CGFloat, content: CGFloat)) {
-        panelCenterConstraint.constant = 0
+        panelCenterConstraint.constant = restingCenterOffset
         tabsContainer.alpha = 1
         grabber.alpha = 1
         let fraction = detents.content > 0 ? progress(for: height, detents: detents) : 0
@@ -820,7 +835,7 @@ final class MapControlPanelController: UIViewController, UIGestureRecognizerDele
     func closedBarGeometry() -> DrawerBarGeometry {
         let height = detents().collapsed
         let width = collapsedWidth()
-        return DrawerBarGeometry(frame: CGRect(x: (view.bounds.width - width) / 2,
+        return DrawerBarGeometry(frame: CGRect(x: view.bounds.midX + restingCenterOffset - width / 2,
                                                 y: view.bounds.height - closedBottomInset() - height,
                                                 width: width, height: height), radius: height / 2)
     }

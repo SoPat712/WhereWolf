@@ -103,6 +103,14 @@ these rules exist because the obvious alternative failed.
   tweens from the platter to the closed drawer. Retarget from the current geometry
   on interruption; Reduce Motion swaps instantly. A completed handoff clears its
   spring and geometry; leaving either native page starts from a fresh platter measure.
+  On a screen both wide and tall, like an unfolded iPhone Duo's (`SideDrawer`: at least 760 by 500 points and wider
+  than tall), the drawer keeps to the left at up to 420 points, open or closed, so it stays clear of the fold and of the
+  map's buttons and status bar on the right. The map then centers what it follows, and fits trails, in the room beside
+  the drawer (`MapViewport.besideDrawer`), whether the drawer is open or closed. Settings and Insights keep to a
+  680-point column through the hosts' safe area. The native bar keeps its compact traits there, since iOS would put its
+  titles beside the symbols and the drawer's tabs would no longer land on them. Sizes come from the view, never from the
+  screen or the orientation: the unfolded screen ignores the supported orientations, and folding resizes the app while it
+  runs.
   Tab IDs stay Tracker 0, Trip 1, Settings 2 and Insights 3; native order is 0/1/3/2 when available.
   Availability changes finish any handoff without animation, remeasure the three/four-item platter and
   move a removed Insights selection to Settings. Native indices never stand in for tab IDs.
