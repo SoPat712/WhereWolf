@@ -34,6 +34,14 @@ struct TripSettingsView: View {
     var body: some View {
         Form {
             Section {
+                let saved = bridge.profiles.filter { $0.kind == .trip }
+                if !saved.isEmpty {
+                    Picker("Profile", selection: $bridge.tripChoice) {
+                        Text("Custom").tag("")
+                        ForEach(saved) { Text($0.name).tag($0.id) }
+                    }
+                }
+                NavigationLink("Saved Profiles") { TrackingProfilesView() }
                 NavigationLink("Trip Modes") { TripModesView() }
                 NavigationLink { LiveActivitySettingsView() } label: {
                     LabeledContent("Live Activity", value: bridge.tripLiveActivityEnabled ? "On" : "Off")

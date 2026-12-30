@@ -185,6 +185,7 @@ private enum SettingsSource {
 
 enum SettingsHelpTopic: String {
     case presets = "Usage Presets"
+    case profiles = "Saved Profiles"
     case permissions = "Permissions"
     case destination = "Destination"
     case tracking = "Tracking"
@@ -305,6 +306,24 @@ enum SettingsHelpTopic: String {
                       notes: ["Timing depends on iOS and the network",
                               "Its accuracy and pause values affect only standard updates"],
                       source: .readme)
+            ]
+        case .profiles:
+            return [
+                .init("Saved Profiles", "A copy of your recording settings under a name you choose.",
+                      pros: ["Switch between setups in one step", "Share one as a file"],
+                      notes: ["Tracking profiles hold everything in Tracking & Accuracy",
+                              "Trip profiles hold a trip’s accuracy, filters, indicator, pausing and screen lock",
+                              "Neither holds your server, sending, history or reliability settings"],
+                      source: .implementation),
+                .init("Using a Profile", "Replaces the settings it holds and leaves the rest.",
+                      cons: ["Settings you haven’t saved are lost"],
+                      notes: ["Tracking profiles wait until a trip ends; trip profiles don’t",
+                              "Changing a setting afterwards leaves the profile as it was"],
+                      source: .implementation),
+                .init("Importing", "Adds a WhereWolf or Overland profile file or link.",
+                      notes: ["Asks first, and doesn’t switch to it",
+                              "Holds only the settings the file had"],
+                      source: .implementation),
             ]
         case .permissions:
             return [

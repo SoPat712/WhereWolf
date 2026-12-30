@@ -59,13 +59,14 @@ enum SettingsSchema {
     static var managerKeys: Set<String> { Set(managerBools).union(managerNumbers.keys) }
     static var keys: Set<String> {
         managerKeys.union(preferences.keys).union(secrets).union(deviceOnly)
-            .union(["historyRetentionHours", "wifiPlaces", "tripModes", "advancedTracking", "sendOnlyOnWifi", "workoutImportDays"])
+            .union(["historyRetentionHours", "wifiPlaces", "tripModes", "advancedTracking", "sendOnlyOnWifi", "workoutImportDays", "profiles"])
     }
     static var syncKeys: Set<String> { keys.subtracting(secrets).subtracting(deviceOnly) }
     static let labels = ["serverURL": "Server URL", "serverToken": "Server Token", "customHTTPHeaders": "Custom HTTP Headers",
         "wifiPlaces": "Wi-Fi Places", "tripModes": "Trip Modes", "historyRetentionHours": "History Retention",
         "advancedTracking": "Advanced Tracking", "acceptHTTP": "Accept Any Successful HTTP Response",
-        "deviceId": "Device ID", "sendOnlyOnWifi": "Send Only on Wi-Fi", "tripMapOnLockScreen": "Map on Lock Screen"]
+        "deviceId": "Device ID", "sendOnlyOnWifi": "Send Only on Wi-Fi", "tripMapOnLockScreen": "Map on Lock Screen",
+        "profiles": "Saved Profiles"]
     static func title(_ key: String) -> String {
         if let label = labels[key] { return label }
         let spaced = key.replacingOccurrences(of: "_", with: " ").replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
@@ -152,6 +153,9 @@ enum SettingsSchema {
                     guard data.count <= 200_000, let modes = try? JSONDecoder().decode([TripMode].self, from: data), modes.count <= 256,
                           let valid = TripModeStore.normalized(modes) else { throw SettingsBackupError.invalid(key) }
                     result[key] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(valid))
+                case "profiles":
+                    guard let records = value as? [Any], let valid = GLManagerBridge.validProfiles(records) else { throw SettingsBackupError.invalid(key) }
+                    result[key] = valid.map(\.record)
                 case "advancedTracking":
                     guard let input = value as? [String: Any] else { throw SettingsBackupError.invalid(key) }
                     let defaults = GLManager.normalizedTrackingOptions([:]) as? [String: NSNumber] ?? [:]
@@ -223,6 +227,7 @@ extension GLManagerBridge {
         result["sendOnlyOnWifi"] = sendOnlyOnWifi
         result["historyRetentionHours"] = HistoryRetention.hours
         result["workoutImportDays"] = workoutImporter.days
+        result["profiles"] = profiles.map(\.record)
         return result
     }
 
@@ -250,6 +255,7 @@ extension GLManagerBridge {
             if let enabled = values["sendOnlyOnWifi"] as? Bool { self.sendOnlyOnWifi = enabled }
             if let days = values["workoutImportDays"] as? Int { self.setWorkoutImportDays(days) }
             if let enabled = values["workoutImportAutomatic"] as? Bool { self.setAutomaticWorkoutImport(enabled) }
+            if let records = values["profiles"] { UserDefaults.standard.set(records, forKey: Self.profilesKey) }
             if let modes = values["tripModes"], let data = try? JSONSerialization.data(withJSONObject: modes),
                let decoded = try? JSONDecoder().decode([TripMode].self, from: data) { _ = self.saveTripModes(decoded) }
         }

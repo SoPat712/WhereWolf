@@ -41,6 +41,10 @@
     if ([WhereWolfRootHosting historyPreviewEnabled]) return;
     UIOpenURLContext *context = [URLContexts anyObject];
     NSURL *url = context.URL;
+    if([GLProfileImporter canOpen:url]) {
+        [GLProfileImporter open:url];
+        return;
+    }
     
     if([[url host] isEqualToString:@"tracker"]) {
         [[NSNotificationCenter defaultCenter] postNotificationName:@"WhereWolfOpenTracker" object:nil];

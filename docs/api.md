@@ -237,6 +237,33 @@ Query parameters:
 * `device_id` - the user-defined device identifier
 * `unique_id=yes` - enable the vendor identifier in supported records
 
+## Profile files and links
+
+Settings → Saved Profiles shares a profile as a JSON file with the extension `.wherewolfprofile`:
+
+```json
+{
+  "wherewolf_profile": 1,
+  "kind": "trip",
+  "name": "Bike Ride",
+  "settings": {
+    "desired_accuracy": "best",
+    "activity_type": "fitness",
+    "min_distance": 10
+  }
+}
+```
+
+`kind` is `tracking` or `trip`. The names and values in `settings` are the ones the server response uses, and a profile
+changes only the settings it holds. The same profile can be a link, to put on a web page or in a QR code:
+
+```
+wherewolf://profile?kind=trip&name=Bike%20Ride&desired_accuracy=best&activity_type=fitness&min_distance=10
+```
+
+Opening a file or a link asks before adding the profile, and never switches to it. Overland's `.overlandprofile` files
+and `overland://profile` links work too.
+
 ## Home Assistant
 
 Set Logging Mode to OwnTracks to use Home Assistant's

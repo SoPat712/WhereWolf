@@ -20,7 +20,7 @@ All.
 - **Location access.** While Using records while the app is open or a trip is running. **Always** keeps recording when
   the app isn't open, and lets iOS relaunch WhereWolf after it closes it. Turn on Precise Location for usable routes.
 - **Preset.** Everyday Detailed suits most people. The [tracking guide](tracking-guide.md#usage-presets) compares all
-  six.
+  six, and Settings → Saved Profiles keeps your own.
 - **Destination.** Choose a server, iCloud Drive, or keep everything on the phone. You can change it later in
   Settings → Destination.
 

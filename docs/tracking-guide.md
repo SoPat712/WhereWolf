@@ -28,6 +28,16 @@ stores Stop After as 180 seconds; it applies only with a stationary radius.
 Presets leave server credentials, logging format, send interval, batch size,
 trip-specific settings, and queued records unchanged. They change the resume
 distance, which is shared with trips. Applying one does not start tracking.
+
+## Saved Profiles
+
+Settings → Saved Profiles keeps your own sets of settings beside the presets. A tracking profile holds everything in
+Tracking & Accuracy; a trip profile holds a trip's accuracy, activity type, filters, indicator, pausing and screen lock.
+Choose tracking profiles under Usage Preset and trip profiles in Trips. Tracking profiles wait until a trip has ended.
+
+A profile can be shared as a file and opened on another phone. WhereWolf asks before adding one and never switches to it
+by itself. A profile changes only the settings it holds. Up to 50 are kept, and Backup & Sync includes them. The
+[file and link format](api.md#profile-files-and-links) is documented for people who want to write their own.
 Finish an active trip before selecting a preset. Editing a setting covered by
 the preset changes the selector to Custom.
 

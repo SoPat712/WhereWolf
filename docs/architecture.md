@@ -458,6 +458,12 @@ these rules exist because the obvious alternative failed.
   token and headers never enter ubiquitous key-value storage; sync them through a
   synchronizable Keychain item. URL/token stay in a local Keychain item when sync is
   off; migrate old defaults only after a successful save. Device ID is backup-only.
+- **Saved profiles**: `TrackingProfile` keeps a named set of tracking or trip settings beside the Usage Presets, which
+  stay as they are. A profile holds only the settings it was saved or imported with, and using it changes only those,
+  in one settings batch. Field names and values are the server response's; `ProfileField` maps each one
+  to its `SettingsSchema` key and refuses values the schema would. The profile in use is the last one chosen, for as
+  long as the settings still match it. Tracking profiles wait for a trip to end. Files and links (`ProfileTransfer`,
+  Overland's included) always ask before they are added and never switch anything. The list is one backup and sync key.
 - **Dawarich and QR setup**: a saved upload URL ending in `/api/v1/overland/batches` or `/api/v1/owntracks/points`
   (any path prefix; key from `api_key`, else the access token) gets one replaceable 15-second
   `GET /api/v1/health` with `Authorization: Bearer` and the custom headers, after saves and when Destination or the

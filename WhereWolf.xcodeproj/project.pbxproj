@@ -45,6 +45,7 @@
 		0FFD317B1BAB7C7F009B3A03 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0FFD31771BAB7C7F009B3A03 /* UIKit.framework */; };
 		0FFD317F1BAB7CC7009B3A03 /* LOLDatabase.m in Sources */ = {isa = PBXBuildFile; fileRef = 0FFD317E1BAB7CC7009B3A03 /* LOLDatabase.m */; };
 		1A56581BB05354349FAD0DC4 /* TripLiveActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C6721F8E565CC51192716BC /* TripLiveActivityWidget.swift */; };
+		201FFFB5D7186D24748F06C7 /* TrackingProfileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5881B9CC0B5DE2F8305300C6 /* TrackingProfileTests.swift */; };
 		207D56F6C41685842EAECAD9 /* SharedTripState.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5CC3037773D353A885327FA /* SharedTripState.swift */; };
 		23A3ED7F6C0EC94B18B517E7 /* DawarichRequestTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEAB434337290C38F36B405A /* DawarichRequestTests.swift */; };
 		2B53F8ACA6002B982BF8855A /* WorkoutImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 888651E8875EC46EFEDD3417 /* WorkoutImportTests.swift */; };
@@ -65,6 +66,7 @@
 		80437EB826C8A904ACDF70BB /* TripLiveActivityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CA9E95D988A1EFBA8532E4D /* TripLiveActivityController.swift */; };
 		8906128EBAE97CD9E2B23394 /* UpstreamIntegrationTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A535D757A5D6F60B81BFCA5E /* UpstreamIntegrationTests.m */; };
 		956A11CCD2A4977C19C16C7E /* TripModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83ED4065498A6D4B6567B48C /* TripModeTests.swift */; };
+		99C624D358ADB58B50C168CE /* TrackingProfilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4573313F347D51669DDA6F4C /* TrackingProfilesView.swift */; };
 		9BFF4920951E59B5E4E7EF9B /* TripModeIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D2A80EB7610335ABC4A8B1 /* TripModeIcons.swift */; };
 		A01100000000000000000002 /* WhereWolfTests.m in Sources */ = {isa = PBXBuildFile; fileRef = A01100000000000000000001 /* WhereWolfTests.m */; };
 		A02200000000000000000002 /* SettingsHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02200000000000000000001 /* SettingsHelpView.swift */; };
@@ -213,6 +215,7 @@
 		DA2000000000000000000008 /* ServerHistoryRuler.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000007 /* ServerHistoryRuler.swift */; };
 		DA200000000000000000000A /* DawarichHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000009 /* DawarichHistoryTests.swift */; };
 		DA200000000000000000000C /* ServerHistoryModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA200000000000000000000B /* ServerHistoryModelTests.swift */; };
+		DC6D325683F7B3D37419C2AB /* TrackingProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF5F313CF5E2FBE848094F64 /* TrackingProfiles.swift */; };
 		DF038A786A8766F1DC0421B1 /* DawarichInsightsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B39A07C054CB7CCDDF015032 /* DawarichInsightsView.swift */; };
 		DF7000000000000000000002 /* DawarichStopNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF7000000000000000000001 /* DawarichStopNames.swift */; };
 		DF7000000000000000000004 /* ServerHistoryNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF7000000000000000000003 /* ServerHistoryNames.swift */; };
@@ -343,12 +346,14 @@
 		3E3B58A80A63E1DB5824D0A8 /* SharedStateObserver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedStateObserver.swift; sourceTree = "<group>"; };
 		43D3CFAFB5211C036FC1D8CA /* Acknowledgements.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = Acknowledgements.txt; sourceTree = "<group>"; };
 		442070ADC9AA900224A9DE8C /* BarometerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BarometerTests.swift; sourceTree = "<group>"; };
+		4573313F347D51669DDA6F4C /* TrackingProfilesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackingProfilesView.swift; sourceTree = "<group>"; };
 		4AEBF830ECAD6FB9D59AAA31 /* AcknowledgementsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AcknowledgementsView.swift; sourceTree = "<group>"; };
 		4B4C34C503F74BA4B4862F77 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4C77E117660C6B9CD7E2F223 /* TripActivityViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripActivityViews.swift; sourceTree = "<group>"; };
 		4CA9E95D988A1EFBA8532E4D /* TripLiveActivityController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripLiveActivityController.swift; sourceTree = "<group>"; };
 		4CB8459B6D0445548CAADB1B /* TripEndQuestion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripEndQuestion.swift; sourceTree = "<group>"; };
 		5114B6E23CBCB270BB8375EC /* TripModes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripModes.swift; sourceTree = "<group>"; };
+		5881B9CC0B5DE2F8305300C6 /* TrackingProfileTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackingProfileTests.swift; sourceTree = "<group>"; };
 		62560F97D22E55B44438F518 /* HealthTripRecorderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthTripRecorderTests.swift; sourceTree = "<group>"; };
 		6DEC9B3621F3F88500D9E8C4 /* WhereWolf.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WhereWolf.entitlements; sourceTree = "<group>"; };
 		7741CB1599EE4BA1489F1A2F /* DawarichHistoryTracks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DawarichHistoryTracks.swift; sourceTree = "<group>"; };
@@ -505,6 +510,7 @@
 		DF7000000000000000000003 /* ServerHistoryNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerHistoryNames.swift; sourceTree = "<group>"; };
 		DF7000000000000000000005 /* DawarichStopNameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DawarichStopNameTests.swift; sourceTree = "<group>"; };
 		E0A408349E469AC6E6DA46BA /* libPods-WhereWolf.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-WhereWolf.a"; sourceTree = BUILT_PRODUCTS_DIR; };
+		EF5F313CF5E2FBE848094F64 /* TrackingProfiles.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackingProfiles.swift; sourceTree = "<group>"; };
 		F11E000000000000000000A1 /* ReplayFlightCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayFlightCamera.swift; sourceTree = "<group>"; };
 		F11E000000000000000000B1 /* ReplayFlightTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayFlightTests.swift; sourceTree = "<group>"; };
 		F4DFFAB32440A8511E1D869A /* Pods-WhereWolf.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-WhereWolf.debug.xcconfig"; path = "Pods/Target Support Files/Pods-WhereWolf/Pods-WhereWolf.debug.xcconfig"; sourceTree = "<group>"; };
@@ -771,6 +777,7 @@
 				C0A7C4000000000000000008 /* WatchLinkTests.swift */,
 				888651E8875EC46EFEDD3417 /* WorkoutImportTests.swift */,
 				442070ADC9AA900224A9DE8C /* BarometerTests.swift */,
+				5881B9CC0B5DE2F8305300C6 /* TrackingProfileTests.swift */,
 			);
 			name = Tests;
 			path = Tests;
@@ -788,6 +795,8 @@
 				C0F000000000000000000102 /* SettingsSync.swift */,
 				0FCAFE00F00D0000000000E4 /* SettingsView.swift */,
 				4AEBF830ECAD6FB9D59AAA31 /* AcknowledgementsView.swift */,
+				EF5F313CF5E2FBE848094F64 /* TrackingProfiles.swift */,
+				4573313F347D51669DDA6F4C /* TrackingProfilesView.swift */,
 			);
 			name = Settings;
 			path = Settings;
@@ -1365,6 +1374,8 @@
 				C6DA915A43991D4DC0823221 /* DawarichTrips.swift in Sources */,
 				BEFB195248E39168AF2B9023 /* Barometer.swift in Sources */,
 				3892E4BC067D01C7BF1334D5 /* TripEndQuestion.swift in Sources */,
+				DC6D325683F7B3D37419C2AB /* TrackingProfiles.swift in Sources */,
+				99C624D358ADB58B50C168CE /* TrackingProfilesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1419,6 +1430,7 @@
 				C0DA10000000000000000032 /* TodayWidgetTests.swift in Sources */,
 				2B53F8ACA6002B982BF8855A /* WorkoutImportTests.swift in Sources */,
 				B754CAE4DCA2A507AB8E6DE9 /* BarometerTests.swift in Sources */,
+				201FFFB5D7186D24748F06C7 /* TrackingProfileTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -26,15 +26,25 @@ struct SettingsView: View {
                 )) {
                     SettingsRowLabel(title: "Tracking Enabled", symbol: "record.circle", color: .red)
                 }
-                Picker(selection: $bridge.usageProfile) {
-                    Text("Custom").tag(0)
+                Picker(selection: $bridge.trackingChoice) {
+                    Text("Custom").tag("preset-0")
                     ForEach(UsagePreset.values, id: \.self) { value in
-                        Text(UsagePreset.name(value)).tag(value)
+                        Text(UsagePreset.name(value)).tag("preset-\(value)")
+                    }
+                    let saved = bridge.profiles.filter { $0.kind == .tracking }
+                    if !saved.isEmpty {
+                        Section("Saved Profiles") {
+                            ForEach(saved) { Text($0.name).tag($0.id) }
+                        }
                     }
                 } label: {
                     SettingsRowLabel(title: "Usage Preset", symbol: "dial.medium.fill", color: .indigo)
                 }
                 .disabled(bridge.tripInProgress)
+                NavigationLink { TrackingProfilesView() } label: {
+                    SettingsRowLabel(title: "Saved Profiles", symbol: "bookmark.fill", color: .blue)
+                }
+                .accessibilityIdentifier("wherewolf.settings.profiles")
                 Button { confirmingRecommended = true } label: {
                     SettingsRowLabel(title: bridge.usesRecommendedSettings ? "Using Recommended Settings"
                                                                            : "Restore Recommended Settings",
@@ -54,7 +64,8 @@ struct SettingsView: View {
             } footer: {
                 Text(bridge.tripInProgress
                      ? "Finish the current trip before applying a preset."
-                     : UsagePreset.description(bridge.usageProfile) + " Tap ⓘ to compare presets.")
+                     : (bridge.trackingChoice.hasPrefix("preset-") ? UsagePreset.description(bridge.usageProfile)
+                        : "The settings you saved under this name.") + " Tap ⓘ to compare presets.")
             }
 
             Section {
