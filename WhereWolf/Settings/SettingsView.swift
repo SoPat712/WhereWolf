@@ -396,10 +396,11 @@ struct SendingSettingsView: View {
                     Text("Only Latest").tag(1)
                 }
                 Toggle("Include Tracking Stats", isOn: $bridge.includeTrackingStats)
+                Toggle("Include Air Pressure", isOn: $bridge.includeAirPressure)
             } header: {
                 SettingsSectionHeader(title: "What to Send", topic: .sending)
             } footer: {
-                Text("Tracking stats apply to new GeoJSON records.")
+                Text("Tracking stats apply to new GeoJSON records. Air pressure needs Motion & Fitness access.")
             }
 
             Section {

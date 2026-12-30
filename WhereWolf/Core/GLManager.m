@@ -31,6 +31,7 @@ const NSTimeInterval GLWifiPlaceHeartbeatInterval = 300;
 - (void)postLocalNotification:(NSString *)message title:(NSString *)title;
 - (void)applyTrackingConfiguration;
 - (void)requestTrackingReconfiguration;
+- (void)updateBarometer;
 - (void)updateMotionTracking;
 - (void)removeAdaptiveRegion;
 - (void)updateAdaptiveRegion;
@@ -789,7 +790,12 @@ static NSDictionary<NSString *, NSNumber *> *GLAdvancedDefaults(void) {
 
 - (void)requestMotionPermission { [self queryMotionHistoryRequestingPermission:YES]; }
 
+- (void)updateBarometer {
+    [[GLBarometer shared] setRunning:self.trackingEnabled && self.includeAirPressure];
+}
+
 - (void)updateMotionTracking {
+    [self updateBarometer];
     if(!self.trackingEnabled || !CMMotionActivityManager.isActivityAvailable) return;
     NSNumber *authorization = @(CMMotionActivityManager.authorizationStatus);
     if(self.motionTrackingStarted && [self.motionAuthorizationAtStart isEqual:authorization]) return;
@@ -1567,7 +1573,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     return feature;
 }
 
-// The OwnTracks form of a queued location: the fields OwnTracks has always sent. Nil for records it cannot carry.
+// The OwnTracks form of a queued location. Nil for records it cannot carry.
 - (NSDictionary *)owntracksRecordFromQueuedRecord:(NSDictionary *)record {
     if([record[@"_type"] isKindOfClass:NSString.class]) return record;
     NSDictionary *properties = record[@"properties"], *geometry = record[@"geometry"];
@@ -1585,9 +1591,10 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         @"lon": @(((int)([coordinates[0] doubleValue] * 10000000)) / 10000000.0),
         @"tst": @(date.timeIntervalSince1970),
     }];
-    id accuracy = properties[@"horizontal_accuracy"], battery = properties[@"battery_level"];
+    id accuracy = properties[@"horizontal_accuracy"], battery = properties[@"battery_level"], pressure = properties[@"pressure"];
     if([accuracy isKindOfClass:NSNumber.class]) update[@"acc"] = @((int)round([accuracy doubleValue]));
     if([battery isKindOfClass:NSNumber.class]) update[@"batt"] = @((int)round([battery doubleValue] * 100));
+    if([pressure isKindOfClass:NSNumber.class]) update[@"p"] = pressure;
     if(_deviceId.length > 0) update[@"topic"] = [NSString stringWithFormat:@"owntracks/%@", _deviceId];
     return update;
 }
@@ -2593,6 +2600,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     [self.locationManager stopMonitoringVisits];
     [self.locationManager stopUpdatingHeading];
     [self.locationManager stopMonitoringSignificantLocationChanges];
+    [self updateBarometer];
     if(CMMotionActivityManager.isActivityAvailable) {
         [self.motionActivityManager stopActivityUpdates];
         self.lastMotion = nil;
@@ -3046,23 +3054,26 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     UIApplication *application = UIApplication.sharedApplication;
     __block UIBackgroundTaskIdentifier task = UIBackgroundTaskInvalid;
     __block BOOL written = NO;
-    void (^write)(NSInteger) = ^(NSInteger steps) {
+    void (^write)(CMPedometerData *) = ^(CMPedometerData *walked) {
         if(written) return;
         written = YES;
-        [self writeTripToDB:autopause steps:steps endDate:endDate location:location];
+        NSMutableDictionary *floors = [NSMutableDictionary dictionary];
+        floors[@"floors_ascended"] = walked.floorsAscended;
+        floors[@"floors_descended"] = walked.floorsDescended;
+        [self writeTripToDB:autopause steps:walked.numberOfSteps.integerValue floors:floors endDate:endDate location:location];
         if(task != UIBackgroundTaskInvalid) [application endBackgroundTask:task];
         task = UIBackgroundTaskInvalid;
     };
-    task = [application beginBackgroundTaskWithName:@"Save trip" expirationHandler:^{ write(0); }];
+    task = [application beginBackgroundTaskWithName:@"Save trip" expirationHandler:^{ write(nil); }];
     // Asking for steps without Motion & Fitness access prompts, which can't show in the background, and the
     // answer never comes; a query that doesn't answer within five seconds is skipped too.
     if([CMPedometer isStepCountingAvailable] && CMPedometer.authorizationStatus == CMAuthorizationStatusAuthorized) {
         [self.pedometer queryPedometerDataFromDate:self.currentTripStart toDate:(endDate ?: NSDate.date) withHandler:^(CMPedometerData *data, NSError *error) {
-            dispatch_async(dispatch_get_main_queue(), ^{ write(data.numberOfSteps.integerValue); });
+            dispatch_async(dispatch_get_main_queue(), ^{ write(data); });
         }];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ write(0); });
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ write(nil); });
     } else {
-        write(0);
+        write(nil);
     }
 }
 
@@ -3138,6 +3149,11 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 }
 
 - (void)writeTripToDB:(BOOL)autopause steps:(NSInteger)numberOfSteps endDate:(NSDate *)endDate location:(CLLocation *)location {
+    [self writeTripToDB:autopause steps:numberOfSteps floors:nil endDate:endDate location:location];
+}
+
+- (void)writeTripToDB:(BOOL)autopause steps:(NSInteger)numberOfSteps floors:(NSDictionary<NSString *, NSNumber *> *)floors
+              endDate:(NSDate *)endDate location:(CLLocation *)location {
 
     if(!self.tripInProgress) { self.endingTrip = NO; return; }
     NSDate *end = endDate ?: NSDate.date;
@@ -3167,6 +3183,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
                                               @"steps": [NSNumber numberWithInteger:numberOfSteps],
                                               }]
                                       };
+        if(floors) [currentTrip[@"properties"] addEntriesFromDictionary:floors];
         [currentTrip[@"properties"] addEntriesFromDictionary:[GLTripModeStore iconPropertiesForModeID:self.currentTripMode]];
         [self addMetadataToUpdate:currentTrip];
         [accessor setDictionary:currentTrip forKey:[NSString stringWithFormat:@"%@-trip-%@", timestamp, NSUUID.UUID.UUIDString]];
@@ -3181,7 +3198,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     }
     GLTripStatsAccumulator *stats = [self loadedTripStats];
     [GLTripLog recordTripWithMode:self.currentTripMode start:self.currentTripStart end:end distance:distance
-                         topSpeed:stats.topSpeed climb:stats.climb];
+                         topSpeed:stats.topSpeed climb:stats.climb floors:floors[@"floors_ascended"]];
     [FieldLog event:@"trip.ended" fields:@{@"mode": self.currentTripMode ?: @"", @"minutes": @(self.currentTripStart && end ? round([end timeIntervalSinceDate:self.currentTripStart] / 6) / 10 : -1),
         @"km": @(round(distance / 100) / 10), @"autopause": @(autopause), @"appState": @(UIApplication.sharedApplication.applicationState)}];
     if(autopause) [self notify:@"Trip ended automatically" withTitle:@"Tracker"];
@@ -3516,6 +3533,14 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 }
 - (void)setIncludeTrackingStats:(BOOL)enabled {
     [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:GLIncludeTrackingStatsDefaultsName];
+}
+
+- (BOOL)includeAirPressure {
+    return [[NSUserDefaults standardUserDefaults] boolForKey:GLIncludeAirPressureDefaultsName];
+}
+- (void)setIncludeAirPressure:(BOOL)enabled {
+    [[NSUserDefaults standardUserDefaults] setBool:enabled forKey:GLIncludeAirPressureDefaultsName];
+    [self updateBarometer];
 }
 
 - (GLTrackingMode)trackingMode {
@@ -4289,6 +4314,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
                      @"motion": [self motionArrayForDate:loc.timestamp],
                      }]
              };
+    if(self.includeAirPressure) [update[@"properties"] addEntriesFromDictionary:[[GLBarometer shared] propertiesForDate:loc.timestamp]];
     if(self.tripInProgress) [update[@"properties"] setObject:[GLTripModeStore serverValueForModeID:self.currentTripMode] forKey:@"trip_mode"];
     [self addMetadataToUpdate:update rememberWifi:remember];
     return update;

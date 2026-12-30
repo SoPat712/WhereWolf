@@ -31,6 +31,8 @@
 - (NSDictionary *)owntracksDictionaryFromLocation:(CLLocation *)location;
 - (void)writeTripToDB:(BOOL)autopause steps:(NSInteger)steps;
 - (void)writeTripToDB:(BOOL)autopause steps:(NSInteger)steps endDate:(NSDate *)endDate location:(CLLocation *)location;
+- (void)writeTripToDB:(BOOL)autopause steps:(NSInteger)steps floors:(NSDictionary *)floors endDate:(NSDate *)endDate location:(CLLocation *)location;
+- (void)checkReminder;
 - (NSDate *)stopDateForPrompt:(NSDictionary *)info;
 - (void)wifiOnlySendingChanged;
 - (void)applyTrackingConfiguration;
@@ -1064,6 +1066,24 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertEqualWithAccuracy([summary[@"distance"] doubleValue], 111.2, 1);
     XCTAssertEqualWithAccuracy([summary[@"end_location"][@"geometry"][@"coordinates"][1] doubleValue], 45.501, 0.00001);
     XCTAssertEqualObjects([NSUserDefaults.standardUserDefaults objectForKey:GLLastTripEndDefaultsName], [NSDate dateWithTimeIntervalSince1970:1100]);
+}
+- (void)testTripSummaryCarriesFloorsOnlyWhenThePhoneCountedThem {
+    [self startFixtureTrip];
+    CLLocation *stop = [self location:45.501 time:1010];
+    [self.manager writeTripToDB:NO steps:40 floors:@{@"floors_ascended": @3, @"floors_descended": @0}
+        endDate:[NSDate dateWithTimeIntervalSince1970:1100] location:stop];
+    NSDictionary *summary = [self tripSummary];
+    XCTAssertEqualObjects(summary[@"steps"], @40);
+    XCTAssertEqualObjects(summary[@"floors_ascended"], @3);
+    XCTAssertEqualObjects(summary[@"floors_descended"], @0);
+}
+- (void)testTripSummaryLeavesFloorsOutWithoutThem {
+    [self startFixtureTrip];
+    [self.manager writeTripToDB:NO steps:0];
+    NSDictionary *summary = [self tripSummary];
+    XCTAssertNotNil(summary);
+    XCTAssertNil(summary[@"floors_ascended"]);
+    XCTAssertNil(summary[@"floors_descended"]);
 }
 - (void)testStopPromptEndsOnlyItsOwnTripAtTheStop {
     [NSUserDefaults.standardUserDefaults setObject:[NSDate dateWithTimeIntervalSince1970:900] forKey:GLTripStartTimeDefaultsName];

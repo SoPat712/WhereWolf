@@ -1025,6 +1025,15 @@ final class GLManagerBridge {
         set { GLManager.shared().includeTrackingStats = newValue; refresh() }
     }
 
+    var includeAirPressure: Bool {
+        get { _ = tick; return GLManager.shared().includeAirPressure }
+        set {
+            GLManager.shared().includeAirPressure = newValue
+            if newValue { GLManager.shared().requestMotionPermission() }
+            refresh()
+        }
+    }
+
     func deletePendingUploads() -> Bool {
         let deleted = GLManager.shared().deleteAllData()
         refresh()

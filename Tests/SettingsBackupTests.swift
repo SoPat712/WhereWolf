@@ -256,7 +256,8 @@ final class SettingsBackupTests: XCTestCase {
             ("liveActivity", \.liveActivityEnabled), ("tripLiveActivityEnabled", \.tripLiveActivityEnabled),
             ("tripMapOnLockScreen", \.tripMapOnLockScreen), ("hideWhileAudioPlays", \.hideLiveActivityWhileAudioPlays),
             ("hideTripWhileAudioPlays", \.hideTripActivityWhileAudioPlays), ("askToReopenAfterAudio", \.askToReopenAfterAudio),
-            // Notifications and Ask to End Trip When Stopped ask iOS for permission, so this test leaves them alone.
+            // Notifications, Ask to End Trip When Stopped and Include Air Pressure ask iOS for permission, so this test
+            // leaves them alone.
             ("lockScreenCard", \.liveActivityLockScreenCard), ("problemNotificationsOnly", \.problemNotificationsOnly),
             ("visitTrackingEnabled", \.visitTracking), ("discardPointsWithoutGPS", \.discardWithoutGPS),
             ("discardPointsWhileStationary", \.discardStationary), ("useNewLocationEngine", \.useNewLocationEngine),

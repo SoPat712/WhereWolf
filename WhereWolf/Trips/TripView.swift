@@ -306,18 +306,24 @@ struct TripRow: Identifiable, Equatable {
     let start: Date
     let end: Date
     let distance: Double?
+    let floors: Int?
     let fromServer: Bool
+
+    var length: String {
+        let time = ReplayActivity.format(end.timeIntervalSince(start))
+        return floors.map { "\(time) · \($0) \($0 == 1 ? "floor" : "floors") up" } ?? time
+    }
 
     init(_ trip: TripSummary) {
         id = "trip-\(trip.start.timeIntervalSince1970)"
         name = TripModeStore.name(trip.mode); symbol = TripModeStore.symbol(trip.mode)
-        start = trip.start; end = trip.end; distance = trip.distance; fromServer = false
+        start = trip.start; end = trip.end; distance = trip.distance; floors = trip.floors; fromServer = false
     }
 
     init(_ trip: DawarichTrip) {
         id = "dawarich-\(trip.id)"
         name = trip.name; symbol = trip.symbol
-        start = trip.start; end = trip.end; distance = trip.distance; fromServer = true
+        start = trip.start; end = trip.end; distance = trip.distance; floors = nil; fromServer = true
     }
 
     static func merged(recorded: [TripSummary], server: [DawarichTrip]) -> [TripRow] {
@@ -352,7 +358,7 @@ private struct RecentTripButton: View {
                     Text(title)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
-                    Text("\(when) · \(ReplayActivity.format(row.end.timeIntervalSince(row.start)))")
+                    Text("\(when) · \(row.length)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

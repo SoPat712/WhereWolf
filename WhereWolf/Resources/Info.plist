@@ -71,7 +71,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>WhereWolf uses the camera only to scan a server setup QR code.</string>
 	<key>NSMotionUsageDescription</key>
-	<string>WhereWolf uses motion activity to identify walking, cycling, driving and stops, support optional adaptive tracking, and count trip steps.</string>
+	<string>WhereWolf uses motion activity to identify walking, cycling, driving and stops, support optional adaptive tracking, count trip steps and floors, and record air pressure if you turn that on.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>$(PRODUCT_BUNDLE_IDENTIFIER).upload</string>

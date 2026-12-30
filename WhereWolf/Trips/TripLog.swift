@@ -9,6 +9,7 @@ struct TripSummary: Codable, Equatable, Identifiable {
     let distance: Double
     let topSpeed: Double?
     let climb: Double?
+    var floors: Int? = nil
 
     var id: Date { start }
 
@@ -52,11 +53,13 @@ struct RecordedTripFix {
         return trips
     }
 
-    @objc(recordTripWithMode:start:end:distance:topSpeed:climb:)
-    static func record(mode: String, start: Date, end: Date, distance: Double, topSpeed: Double, climb: Double) {
+    @objc(recordTripWithMode:start:end:distance:topSpeed:climb:floors:)
+    static func record(mode: String, start: Date, end: Date, distance: Double, topSpeed: Double, climb: Double,
+                       floors: NSNumber? = nil) {
         guard end > start else { return }
         let trip = TripSummary(mode: mode, start: start, end: end, distance: max(0, distance),
-                               topSpeed: topSpeed >= 0 ? topSpeed : nil, climb: climb >= 0 ? climb : nil)
+                               topSpeed: topSpeed >= 0 ? topSpeed : nil, climb: climb >= 0 ? climb : nil,
+                               floors: floors.flatMap { $0.intValue > 0 ? $0.intValue : nil })
         guard !trip.isAccidental else { return }
         let trips = Array(([trip] + Self.trips.filter { $0.start != start }).sorted { $0.start > $1.start }.prefix(limit))
         guard let data = try? JSONEncoder().encode(trips) else { return }

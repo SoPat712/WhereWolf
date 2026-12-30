@@ -28,7 +28,7 @@ location history, credentials, or other private information.
 With your permission, WhereWolf records location, including in the background if
 you allow it. Depending on the available readings and settings, records include
 coordinates, timestamps, altitude, speed, direction, accuracy, motion activity,
-battery state, and trip information.
+battery state, air pressure if you turn that on, and trip information.
 
 WhereWolf stores its pending upload queue, recent location history, active trip
 geometry, and imported workout routes on the device. Trip summaries wait in the
@@ -120,11 +120,12 @@ Your server can return configuration changes that WhereWolf applies.
 
 The data sent depends on your format and settings. GeoJSON records can include
 the connected Wi-Fi network name (SSID), motion activity, battery information,
-trip mode, start and end times, distance, and step counts. They can also include
-a device name you configure and, if you enable it, Apple's identifier for this
-app's vendor. Optional tracking statistics describe acquisition settings and
-can include tracking actions, their timestamps, and the latest coordinate. The
-OwnTracks format sends a smaller set of location and device information.
+trip mode, start and end times, distance, step and floor counts, and air pressure
+if you turn that on. They can also include a device name you configure and, if you
+enable it, Apple's identifier for this app's vendor. Optional tracking statistics
+describe acquisition settings and can include tracking actions, their timestamps,
+and the latest coordinate. The OwnTracks format sends a smaller set of location
+and device information.
 Authentication and custom headers you configure accompany server requests.
 
 For recognized Dawarich upload URLs, WhereWolf checks the server's health endpoint
@@ -197,8 +198,9 @@ WhereWolf does not add the test to its queue, history, trips or send statistics.
 ## Motion, Wi-Fi, and notifications
 
 Motion & Fitness access is optional. WhereWolf uses it to identify movement and
-stops, support optional adaptive tracking, and count trip steps. Processing
-happens on the device, but motion labels and step counts can be included in
+stops, support optional adaptive tracking, count trip steps and floors, and record
+air pressure if you turn that on. Processing happens on the device, but motion
+labels, step and floor counts and air pressure can be included in
 records sent to your configured destination.
 
 WhereWolf matches connected Wi-Fi names to places you configure, within 300 m of

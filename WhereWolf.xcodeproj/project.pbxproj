@@ -122,11 +122,13 @@
 		B08800000000000000000053 /* LiveActivityAudioPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B08800000000000000000052 /* LiveActivityAudioPolicyTests.swift */; };
 		B08800000000000000000055 /* LiveActivityReopenPrompt.swift in Sources */ = {isa = PBXBuildFile; fileRef = B08800000000000000000054 /* LiveActivityReopenPrompt.swift */; };
 		B08800000000000000000057 /* LiveActivityReopenPromptTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B08800000000000000000056 /* LiveActivityReopenPromptTests.swift */; };
+		B754CAE4DCA2A507AB8E6DE9 /* BarometerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 442070ADC9AA900224A9DE8C /* BarometerTests.swift */; };
 		BAEDDD70BD822527C8684813 /* HealthTripRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 156F17CEE92C6ACFC40D1261 /* HealthTripRecorder.swift */; };
 		BB7151AC0000000000000002 /* WifiPlace.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7151AC0000000000000002 /* WifiPlace.swift */; };
 		BB7151AC0000000000000003 /* WifiPlaceEditorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7151AC0000000000000003 /* WifiPlaceEditorView.swift */; };
 		BB7151AC0000000000000004 /* WifiPlaceNetworksView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7151AC0000000000000004 /* WifiPlaceNetworksView.swift */; };
 		BB7151AC0000000000000005 /* WifiPlaceIconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7151AC0000000000000005 /* WifiPlaceIconView.swift */; };
+		BEFB195248E39168AF2B9023 /* Barometer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14A9385783B59F28225DFF21 /* Barometer.swift */; };
 		C02700000000000000000001 /* TestFlightDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02700000000000000000002 /* TestFlightDiagnostics.swift */; };
 		C02700000000000000000003 /* DiagnosticsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C02700000000000000000004 /* DiagnosticsView.swift */; };
 		C0A100000000000000000003 /* GLTrackingPolicy.m in Sources */ = {isa = PBXBuildFile; fileRef = C0A100000000000000000002 /* GLTrackingPolicy.m */; };
@@ -329,6 +331,7 @@
 		0FFD317E1BAB7CC7009B3A03 /* LOLDatabase.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = LOLDatabase.m; sourceTree = "<group>"; };
 		13B6E06D1F014687E75390A3 /* AppleHealthSettingsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppleHealthSettingsView.swift; sourceTree = "<group>"; };
 		14683DD0D7DD1163A33289AE /* WhereWolfAppIntents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WhereWolfAppIntents.swift; sourceTree = "<group>"; };
+		14A9385783B59F28225DFF21 /* Barometer.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Barometer.swift; sourceTree = "<group>"; };
 		156F17CEE92C6ACFC40D1261 /* HealthTripRecorder.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthTripRecorder.swift; sourceTree = "<group>"; };
 		187A3CE37C03707820AAC12B /* DawarichInsightsCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DawarichInsightsCache.swift; sourceTree = "<group>"; };
 		21602F0B954DE517514264C4 /* GLTripActions.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = GLTripActions.m; sourceTree = "<group>"; };
@@ -339,6 +342,7 @@
 		36D2A80EB7610335ABC4A8B1 /* TripModeIcons.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripModeIcons.swift; sourceTree = "<group>"; };
 		3E3B58A80A63E1DB5824D0A8 /* SharedStateObserver.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedStateObserver.swift; sourceTree = "<group>"; };
 		43D3CFAFB5211C036FC1D8CA /* Acknowledgements.txt */ = {isa = PBXFileReference; includeInIndex = 1; path = Acknowledgements.txt; sourceTree = "<group>"; };
+		442070ADC9AA900224A9DE8C /* BarometerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BarometerTests.swift; sourceTree = "<group>"; };
 		4AEBF830ECAD6FB9D59AAA31 /* AcknowledgementsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AcknowledgementsView.swift; sourceTree = "<group>"; };
 		4B4C34C503F74BA4B4862F77 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4C77E117660C6B9CD7E2F223 /* TripActivityViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripActivityViews.swift; sourceTree = "<group>"; };
@@ -766,6 +770,7 @@
 				C0A10000000000000000000A /* UploadSchedulerTests.swift */,
 				C0A7C4000000000000000008 /* WatchLinkTests.swift */,
 				888651E8875EC46EFEDD3417 /* WorkoutImportTests.swift */,
+				442070ADC9AA900224A9DE8C /* BarometerTests.swift */,
 			);
 			name = Tests;
 			path = Tests;
@@ -866,6 +871,7 @@
 				B08800000000000000000001 /* BackgroundRuntime.swift */,
 				B08800000000000000000002 /* SilentAudioSession.swift */,
 				0FCAFE00F00D0000000000C1 /* WhereWolfLocationEngine.swift */,
+				14A9385783B59F28225DFF21 /* Barometer.swift */,
 			);
 			name = Tracking;
 			path = Tracking;
@@ -1357,6 +1363,7 @@
 				33F38E25406E8CD8616FA6D9 /* WorkoutImportView.swift in Sources */,
 				E5DD925C43576850A9D5B1B0 /* AcknowledgementsView.swift in Sources */,
 				C6DA915A43991D4DC0823221 /* DawarichTrips.swift in Sources */,
+				BEFB195248E39168AF2B9023 /* Barometer.swift in Sources */,
 				3892E4BC067D01C7BF1334D5 /* TripEndQuestion.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1411,6 +1418,7 @@
 				FD8716D075FB5292BFD3C574 /* HistoryRetentionTests.swift in Sources */,
 				C0DA10000000000000000032 /* TodayWidgetTests.swift in Sources */,
 				2B53F8ACA6002B982BF8855A /* WorkoutImportTests.swift in Sources */,
+				B754CAE4DCA2A507AB8E6DE9 /* BarometerTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

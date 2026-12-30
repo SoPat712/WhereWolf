@@ -80,6 +80,15 @@ The properties on the `location` objects are as follows:
 * `device_id` - The device ID configured in the settings, or an empty string
 * `unique_id` - If "Unique ID" is enabled, the device's Unique ID as set by Apple
 
+The following properties are included only if "Include Air Pressure" is on, Motion & Fitness access is allowed and the
+phone has a barometer. They come from the reading nearest to the point's time, at most 30 seconds away:
+
+* `pressure` - air pressure in kilopascals
+* `absolute_altitude` - altitude above sea level in meters, worked out by iOS from pressure and other sensors
+* `absolute_altitude_accuracy` - accuracy of that altitude in meters
+
+OwnTracks records carry the pressure as `p`.
+
 The following properties are included only if the "Include Tracking Stats" option is selected:
 
 * `pauses` - boolean, whether the "pause updates automatically" preference is checked
@@ -205,6 +214,9 @@ If a trip is active, an object called `trip` will be included in the request as 
 * `current_location` - a `location` record that represents the most recent location of the device
 * `start_location` - a `location` record that represents the location at the start of the trip
 * `start` - an ISO8601 timestamp representing the time the trip was started. this may be slightly different from the timestamp in the start location.
+
+The summary record of a finished trip also has `steps`, `floors_ascended` and `floors_descended` when Motion & Fitness
+access is allowed and the phone counted them.
 
 ## Setup links
 

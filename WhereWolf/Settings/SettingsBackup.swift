@@ -33,7 +33,7 @@ enum SettingsSchema {
     static let secrets: Set<String> = ["serverURL", "serverToken", "customHTTPHeaders"]
     static let deviceOnly: Set<String> = ["deviceId"]
     static let managerBools = ["pausesAutomatically", "useNewLocationEngine", "visitTrackingEnabled",
-        "includeTrackingStats", "notificationsEnabled", "problemNotificationsOnly", "showBackgroundLocationIndicator",
+        "includeTrackingStats", "includeAirPressure", "notificationsEnabled", "problemNotificationsOnly", "showBackgroundLocationIndicator",
         "showBackgroundLocationIndicatorDuringTrip", "pausesAutomaticallyDuringTrip", "discardPointsWithoutGPS",
         "discardPointsWithoutGPSDuringTrip", "discardPointsWhileStationary", "discardPointsWhileStationaryDuringTrip",
         "tripLiveActivityEnabled", "savesToICloudDrive"]

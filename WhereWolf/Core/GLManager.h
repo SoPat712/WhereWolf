@@ -37,6 +37,7 @@ static NSString *const GLDiscardPointsOutsideAccuracyDefaultsName = @"GLDiscardP
 static NSString *const GLStopsAutomaticallyDefaultsName = @"GLStopsAutomaticallyDefaults";
 static NSString *const GLStopsAutomaticallyAfterDefaultsName = @"GLStopsAutomaticallyAfterDefaults";
 static NSString *const GLIncludeTrackingStatsDefaultsName = @"GLIncludeTrackingStatsDefaultsName";
+static NSString *const GLIncludeAirPressureDefaultsName = @"GLIncludeAirPressure";
 static NSString *const GLActivityTypeDefaultsName = @"GLActivityTypeDefaults";
 static NSString *const GLDesiredAccuracyDefaultsName = @"GLDesiredAccuracyDefaults";
 static NSString *const GLSignificantLocationModeDefaultsName = @"GLSignificantLocationModeDefaults";
@@ -203,6 +204,7 @@ dispatch_queue_t GLNotificationQueue(void);
 - (void)resumePendingUpload;
 - (void)resumeUploadAfterConnectivity;
 @property BOOL includeTrackingStats;
+@property (nonatomic) BOOL includeAirPressure;
 @property BOOL notificationsEnabled;
 @property BOOL problemNotificationsOnly;
 @property (nonatomic) CLLocationDistance resumesAfterDistance;

@@ -138,6 +138,8 @@ these rules exist because the obvious alternative failed.
   top speed and climb, and the button turns
   into a red End Trip with a symbol replace and start/stop haptics; Reduce Motion crossfades and keeps
   the dot still. Scrub a trip with the Tracker ruler; Trip has no point timeline.
+  With Motion & Fitness access the summary also has `floors_ascended` and `floors_descended` from the pedometer, and a
+  trip with floors shows them in the lists.
   The trip database stores each fix's speed and altitude with their accuracies; `TripStatsAccumulator`
   keeps the top speed with speed accuracy within 5 m/s and counts climbs of at least 5 m with vertical
   accuracy within 10 m, replaying the stored fixes after a restore or a late batch.
@@ -1122,6 +1124,9 @@ these rules exist because the obvious alternative failed.
   slider drafts on release, preserving saved defaults and all Usage Presets.
   Requested accuracy controls collection; Max Saved-Point Error filters returned
   fixes and is shared with trips. Do not couple those settings implicitly.
+  Include Air Pressure (`Barometer`, off by default) runs the altimeter only while tracking is on. Readings arrive about
+  once a second; one in five seconds is kept for ten minutes, and each point takes the nearest within 30 seconds, since
+  points can be delivered late.
   App preferences live in the app; no Settings.bundle is shipped. Sending owns
   tracking stats and confirmed queue deletion. Delete only the pending queue,
   refuse in-flight batches, and reset retry state only after a successful commit.

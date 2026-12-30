@@ -274,6 +274,21 @@ final class TripLogTests: XCTestCase {
                                                    distance: 200, topSpeed: 3, climb: 4)])
     }
 
+    func testFloorsAreKeptOnlyWhenClimbed() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        for (index, floors) in [3, 0, nil].enumerated() {
+            let begin = start.addingTimeInterval(Double(index) * 3_600)
+            TripLog.record(mode: "walk", start: begin, end: begin.addingTimeInterval(900), distance: 800,
+                           topSpeed: 2, climb: 9, floors: floors.map(NSNumber.init(value:)))
+        }
+        XCTAssertEqual(TripLog.trips.map(\.floors), [nil, nil, 3])
+        XCTAssertTrue(TripRow(TripLog.trips[2]).length.hasSuffix(" · 3 floors up"))
+        XCTAssertFalse(TripRow(TripLog.trips[1]).length.contains("floor"))
+        // Trips saved before floors were kept still open.
+        let old = Data(#"{"mode":"walk","start":0,"end":900,"distance":800}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(TripSummary.self, from: old).floors)
+    }
+
     func testDaysReadTodayAndYesterday() {
         XCTAssertTrue(TripFormat.day(Date()).hasPrefix("Today, "))
         XCTAssertTrue(TripFormat.day(Date().addingTimeInterval(-86_400)).hasPrefix("Yesterday, "))
