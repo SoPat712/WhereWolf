@@ -12,6 +12,9 @@ struct TripActivityState: Codable, Hashable {
     var map: TripActivityMap? = nil
     var queuedCount: Int? = nil
     var sendFeedback: ActivitySendFeedback? = nil
+    var askingToEndUntil: Date? = nil
+
+    func asksToEnd(at date: Date = Date()) -> Bool { askingToEndUntil.map { $0 > date } ?? false }
 }
 
 enum TripActivityFormat {

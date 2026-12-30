@@ -61,7 +61,7 @@ install. A longer window keeps future points longer; it can't bring back expired
 ## Trips
 
 Open Trip, pick a mode and tap **Start Trip**. The card shows time, distance, average speed or pace, top speed and
-climb. **End Trip** saves a summary and sends it with the trip's points. Edit, at the end of the modes, adds, hides and
+climb. **End Trip** saves a summary and sends it with the trip's points. On the Lock Screen it asks first. Edit, at the end of the modes, adds, hides and
 reorders them.
 
 Recent Trips lists the last three, and See All the last twenty. Tap one to see it on the map in red, while its points

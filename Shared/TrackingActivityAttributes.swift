@@ -36,6 +36,7 @@ struct TrackingActivityAttributes: ActivityAttributes {
         var tripDistance: Double? = nil
         var separateTripActivity: Bool? = nil
         var sendFeedback: ActivitySendFeedback? = nil
+        var askingToEndUntil: Date? = nil
 
         var showsTrip: Bool { isTrip && separateTripActivity != true && tripStart != nil }
 
@@ -44,7 +45,7 @@ struct TrackingActivityAttributes: ActivityAttributes {
                 || reminderDeadline != old.reminderDeadline || tripStart != old.tripStart
                 || separateTripActivity != old.separateTripActivity || tripModeName != old.tripModeName
                 || lastSent != old.lastSent || (queuedCount ?? 0) < (old.queuedCount ?? 0)
-                || sendFeedback != old.sendFeedback
+                || sendFeedback != old.sendFeedback || askingToEndUntil != old.askingToEndUntil
         }
 
         func updateDelay(from old: Self, elapsed: TimeInterval) -> TimeInterval? {

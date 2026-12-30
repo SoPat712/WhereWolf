@@ -519,10 +519,18 @@ private enum TrackingActivityHandle {
                      tripModeName: trip ? TripModeStore.name(gl.currentTripMode) : nil,
                      tripStart: gl.currentTripStart(), tripDistance: trip && distance.isFinite ? max(0, distance) : nil,
                      separateTripActivity: Self.tripActivityState.supportsBackgroundLocation,
-                     sendFeedback: gl.userSendFeedback.flatMap(ActivitySendFeedback.init(rawValue:)))
+                     sendFeedback: gl.userSendFeedback.flatMap(ActivitySendFeedback.init(rawValue:)),
+                     askingToEndUntil: trip ? TripEndQuestion.shared.until() : nil)
     }
 
     func tripActivityChanged() { refresh() }
+
+    func tripEndQuestionChanged() { refresh() }
+
+    func showTripEndQuestion() async {
+        refresh()
+        await updateTask?.value
+    }
 
     func prepareForTripActivityEnd(tripStart: Date?) async {
         tripActivityEnding = true

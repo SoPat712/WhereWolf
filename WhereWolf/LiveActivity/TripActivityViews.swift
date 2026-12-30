@@ -159,8 +159,15 @@ private struct TripTrailRow: View {
     var body: some View {
         let presentation: TripActivityMap.Presentation = lockScreen ? .lockScreen : .island
         let size = presentation.size
+        let diameter: CGFloat = lockScreen ? 40 : 36
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
+                if state.asksToEnd() {
+                    Text("End trip?")
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(TripActivityFormat.distance(state.distance))
                         .font(.system(size: lockScreen ? 26 : 22, weight: .bold, design: .rounded))
@@ -171,22 +178,28 @@ private struct TripTrailRow: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(TripActivityFormat.details(state), id: \.self) { line in
-                    Text(line)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                if !state.asksToEnd() {
+                    ForEach(TripActivityFormat.details(state), id: \.self) { line in
+                        Text(line)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
                 }
             }
             .monospacedDigit()
             .frame(maxWidth: .infinity, alignment: .leading)
-            TripRouteSketchView(sketch: state.route ?? TripRouteSketch(points: []),
-                                map: state.map, presentation: presentation, mapFiles: mapFiles)
-                .overlay(alignment: .topLeading) { TripSpeedBadge(speed: state.speed).padding(6) }
-                .frame(width: size.width, height: size.height)
-            TripActionButtons(diameter: lockScreen ? 40 : 36,
-                              queuedCount: state.queuedCount ?? 0, feedback: state.sendFeedback)
+            if state.asksToEnd() {
+                TripEndQuestionButtons()
+                    .frame(width: size.width + 10 + diameter, height: size.height)
+            } else {
+                TripRouteSketchView(sketch: state.route ?? TripRouteSketch(points: []),
+                                    map: state.map, presentation: presentation, mapFiles: mapFiles)
+                    .overlay(alignment: .topLeading) { TripSpeedBadge(speed: state.speed).padding(6) }
+                    .frame(width: size.width, height: size.height)
+                TripActionButtons(diameter: diameter, queuedCount: state.queuedCount ?? 0, feedback: state.sendFeedback)
+            }
         }
         .frame(height: size.height)
     }
@@ -287,7 +300,7 @@ struct TripActionButtons: View {
             .accessibilityLabel(feedback?.title ?? "Send Now")
             .accessibilityValue("\(queuedCount) points waiting")
 
-            Button(intent: EndTripIntent()) {
+            Button(intent: AskToEndTripIntent()) {
                 Image(systemName: "stop.fill")
                     .font(.system(size: diameter * 0.38, weight: .bold))
                     .frame(width: diameter, height: diameter)
@@ -297,6 +310,25 @@ struct TripActionButtons: View {
             .buttonStyle(.plain)
             .accessibilityLabel("End Trip")
         }
+    }
+}
+
+// Keep Going takes the stop button's place, so a second tap there keeps the trip.
+private struct TripEndQuestionButtons: View {
+    var body: some View {
+        VStack(spacing: 6) {
+            Button(intent: EndTripIntent()) { label("End Trip", foreground: .white, background: .red) }
+            Button(intent: KeepTripGoingIntent()) { label("Keep Going", foreground: .blue, background: .blue.opacity(0.22)) }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func label(_ title: String, foreground: Color, background: Color) -> some View {
+        Text(title)
+            .font(.subheadline.weight(.semibold))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(background, in: Capsule())
+            .foregroundStyle(foreground)
     }
 }
 

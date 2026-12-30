@@ -29,6 +29,27 @@ final class TripActivityStateTests: XCTestCase {
         XCTAssertNil(state.map)
         XCTAssertNil(state.queuedCount)
         XCTAssertNil(state.sendFeedback)
+        XCTAssertFalse(state.asksToEnd())
+    }
+
+    func testEndQuestionLeavesTheCardAtItsDeadline() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        var state = TripActivityState(mode: "car", distance: 10, speed: 0)
+        state.askingToEndUntil = now.addingTimeInterval(10)
+        let decoded = try JSONDecoder().decode(TripActivityState.self, from: JSONEncoder().encode(state))
+        XCTAssertTrue(decoded.asksToEnd(at: now))
+        XCTAssertFalse(decoded.asksToEnd(at: now.addingTimeInterval(10)))
+    }
+
+    @MainActor func testEndQuestionExpiresAndClears() {
+        let question = TripEndQuestion()
+        let now = Date()
+        XCTAssertNil(question.until(now: now))
+        question.ask(now: now)
+        XCTAssertEqual(question.until(now: now), now.addingTimeInterval(TripEndQuestion.duration))
+        XCTAssertNil(question.until(now: now.addingTimeInterval(TripEndQuestion.duration)))
+        question.clear()
+        XCTAssertNil(question.until(now: now))
     }
 
     func testFullContentRoundTripsWellBelowActivityLimit() throws {

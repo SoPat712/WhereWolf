@@ -50,6 +50,7 @@
 		2B53F8ACA6002B982BF8855A /* WorkoutImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 888651E8875EC46EFEDD3417 /* WorkoutImportTests.swift */; };
 		2FD66BFF189E6E2531810794 /* DawarichInsightsData.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADB98CEB0DA8F5C2931F7633 /* DawarichInsightsData.swift */; };
 		33F38E25406E8CD8616FA6D9 /* WorkoutImportView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D7CF59CCFE98FB74F472E24 /* WorkoutImportView.swift */; };
+		3892E4BC067D01C7BF1334D5 /* TripEndQuestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CB8459B6D0445548CAADB1B /* TripEndQuestion.swift */; };
 		3E0C546C00749998B5FF00B0 /* DawarichInsightsCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 187A3CE37C03707820AAC12B /* DawarichInsightsCache.swift */; };
 		4DCAFFAB3E2B1B18EAB3D470 /* TripModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5114B6E23CBCB270BB8375EC /* TripModes.swift */; };
 		4F04FB995B6FEC63BBAD2D53 /* AppleHealthSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13B6E06D1F014687E75390A3 /* AppleHealthSettingsView.swift */; };
@@ -196,12 +197,12 @@
 		D1F0000000000000000000B2 /* ReplayTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F0000000000000000000B1 /* ReplayTimeline.swift */; };
 		D1F0000000000000000000C2 /* WifiOnlySending.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F0000000000000000000C1 /* WifiOnlySending.swift */; };
 		D1F600000000000000000002 /* HistoryLandmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000001 /* HistoryLandmarks.swift */; };
-		D1F700000000000000000004 /* HistoryTimelineTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F700000000000000000003 /* HistoryTimelineTrack.swift */; };
-		D1F700000000000000000002 /* HistoryTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F700000000000000000001 /* HistoryTimeline.swift */; };
 		D1F600000000000000000004 /* HistoryGoToView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000003 /* HistoryGoToView.swift */; };
 		D1F600000000000000000006 /* HistoryLandmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F600000000000000000005 /* HistoryLandmarkTests.swift */; };
 		D1F6B0000000000000000002 /* HistoryDaySummaries.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F6B0000000000000000001 /* HistoryDaySummaries.swift */; };
 		D1F6B0000000000000000004 /* HistoryGoToTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F6B0000000000000000003 /* HistoryGoToTests.swift */; };
+		D1F700000000000000000002 /* HistoryTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F700000000000000000001 /* HistoryTimeline.swift */; };
+		D1F700000000000000000004 /* HistoryTimelineTrack.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1F700000000000000000003 /* HistoryTimelineTrack.swift */; };
 		D52CA31AEA8144BE728BC5C3 /* HistoryNavigationRequest.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7AD66F6C430A060F2D32B29 /* HistoryNavigationRequest.swift */; };
 		D7E7DABBA0D8363EABE4833D /* GLCloudFileWriter.m in Sources */ = {isa = PBXBuildFile; fileRef = 07DEEF5A710246B9B0582158 /* GLCloudFileWriter.m */; };
 		DA2000000000000000000002 /* DawarichHistoryClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA2000000000000000000001 /* DawarichHistoryClient.swift */; };
@@ -342,6 +343,7 @@
 		4B4C34C503F74BA4B4862F77 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		4C77E117660C6B9CD7E2F223 /* TripActivityViews.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripActivityViews.swift; sourceTree = "<group>"; };
 		4CA9E95D988A1EFBA8532E4D /* TripLiveActivityController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripLiveActivityController.swift; sourceTree = "<group>"; };
+		4CB8459B6D0445548CAADB1B /* TripEndQuestion.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripEndQuestion.swift; sourceTree = "<group>"; };
 		5114B6E23CBCB270BB8375EC /* TripModes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TripModes.swift; sourceTree = "<group>"; };
 		62560F97D22E55B44438F518 /* HealthTripRecorderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HealthTripRecorderTests.swift; sourceTree = "<group>"; };
 		6DEC9B3621F3F88500D9E8C4 /* WhereWolf.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = WhereWolf.entitlements; sourceTree = "<group>"; };
@@ -477,12 +479,12 @@
 		D1F0000000000000000000B1 /* ReplayTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReplayTimeline.swift; sourceTree = "<group>"; };
 		D1F0000000000000000000C1 /* WifiOnlySending.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WifiOnlySending.swift; sourceTree = "<group>"; };
 		D1F600000000000000000001 /* HistoryLandmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryLandmarks.swift; sourceTree = "<group>"; };
-		D1F700000000000000000003 /* HistoryTimelineTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryTimelineTrack.swift; sourceTree = "<group>"; };
-		D1F700000000000000000001 /* HistoryTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryTimeline.swift; sourceTree = "<group>"; };
 		D1F600000000000000000003 /* HistoryGoToView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryGoToView.swift; sourceTree = "<group>"; };
 		D1F600000000000000000005 /* HistoryLandmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryLandmarkTests.swift; sourceTree = "<group>"; };
 		D1F6B0000000000000000001 /* HistoryDaySummaries.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryDaySummaries.swift; sourceTree = "<group>"; };
 		D1F6B0000000000000000003 /* HistoryGoToTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryGoToTests.swift; sourceTree = "<group>"; };
+		D1F700000000000000000001 /* HistoryTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryTimeline.swift; sourceTree = "<group>"; };
+		D1F700000000000000000003 /* HistoryTimelineTrack.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryTimelineTrack.swift; sourceTree = "<group>"; };
 		D4B416AA55ED440F509CED80 /* DawarichInsightsFixtures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DawarichInsightsFixtures.swift; sourceTree = "<group>"; };
 		D57439666CE09C401BE55DDB /* HistorySettingsView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HistorySettingsView.swift; sourceTree = "<group>"; };
 		D5CC3037773D353A885327FA /* SharedTripState.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SharedTripState.swift; sourceTree = "<group>"; };
@@ -565,6 +567,7 @@
 				A13A00000000000000000001 /* TripLiveActivityRequestPolicy.swift */,
 				A13C00000000000000000001 /* TripRouteSketch.swift */,
 				A13A00000000000000000005 /* TripStartSilence.wav */,
+				4CB8459B6D0445548CAADB1B /* TripEndQuestion.swift */,
 			);
 			name = LiveActivity;
 			path = LiveActivity;
@@ -1354,6 +1357,7 @@
 				33F38E25406E8CD8616FA6D9 /* WorkoutImportView.swift in Sources */,
 				E5DD925C43576850A9D5B1B0 /* AcknowledgementsView.swift in Sources */,
 				C6DA915A43991D4DC0823221 /* DawarichTrips.swift in Sources */,
+				3892E4BC067D01C7BF1334D5 /* TripEndQuestion.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

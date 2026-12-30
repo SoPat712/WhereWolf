@@ -86,6 +86,21 @@ import UIKit
         }
     }
 
+    func tripEndQuestionChanged() {
+        guard trip != nil else { return }
+        // Whoever is asked has the card in front of them, so there is no announcement left to protect.
+        heldUpdate?.cancel()
+        heldUpdate = nil
+        announcementHold = .distantPast
+        refresh(force: true)
+    }
+
+    // The intent has to outlast the update, or iOS may suspend the app before the card changes.
+    func showTripEndQuestion() async {
+        tripEndQuestionChanged()
+        await updateTask?.value
+    }
+
     // The Island never expands over its own app, so a trip started in WhereWolf announces itself on leaving.
     private func alertForForegroundStart() {
         guard startAlertPending else { return }
@@ -182,6 +197,7 @@ import UIKit
 
     @objc(endTripWithMode:distance:speed:)
     func endTrip(mode: String, distance: Double, speed: Double) {
+        TripEndQuestion.shared.clear()
         heldUpdate?.cancel()
         heldUpdate = nil
         announcementHold = .distantPast
@@ -367,7 +383,8 @@ import UIKit
             map: mapController.map(for: tripStats?.routeMapPoints ?? []) {
                 tripStats?.routeSketch(in: $0) ?? TripRouteSketch(points: [])
             }, queuedCount: max(0, Int(GLManager.shared().currentPointsInQueue)),
-            sendFeedback: GLManager.shared().userSendFeedback.flatMap(ActivitySendFeedback.init(rawValue:)))
+            sendFeedback: GLManager.shared().userSendFeedback.flatMap(ActivitySendFeedback.init(rawValue:)),
+            askingToEndUntil: TripEndQuestion.shared.until())
         return ActivityContent(state: state, staleDate: nil, relevanceScore: TripLiveActivityRequestPolicy.relevanceScore)
     }
 

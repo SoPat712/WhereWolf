@@ -55,12 +55,25 @@ struct TrackingLockScreenCard: View {
         .accessibilityElement(children: .contain)
     }
 
+    private var asksToEnd: Bool { state.isTrip && state.askingToEndUntil.map { $0 > Date() } == true }
+
     private var distance: String {
-        let meters = max(0, state.tripDistance ?? 0)
-        return meters >= 1000 ? String(format: "%.1f km", meters / 1000) : String(format: "%.0f m", meters)
+        "\(TripActivityFormat.distance(max(0, state.tripDistance ?? 0))) \(TripActivityFormat.distanceUnit)"
     }
 
-    private var details: some View {
+    // The question keeps the card's usual shape, so Keep Going covers the place End Trip had and a second tap there
+    // keeps the trip.
+    @ViewBuilder private var details: some View {
+        if asksToEnd {
+            sending.hidden().overlay(alignment: .leading) {
+                Text("End trip?").font(.subheadline.weight(.semibold)).fixedSize()
+            }
+        } else {
+            sending
+        }
+    }
+
+    private var sending: some View {
         HStack(spacing: 0) {
             if let date = state.lastSent { Text("Sent ") + Text(date, style: .relative) + Text(" ago") }
             else { Text("Not sent yet") }
@@ -69,7 +82,28 @@ struct TrackingLockScreenCard: View {
         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    @ViewBuilder private var actions: some View {
+    private var actions: some View {
+        Group {
+            if asksToEnd { usualActions.hidden().overlay { answers } } else { usualActions }
+        }
+        .font(.caption.weight(.semibold))
+        .controlSize(.small)
+        .disabled(preview)
+    }
+
+    private var answers: some View {
+        HStack(spacing: 6) {
+            Button(intent: EndTripIntent()) { Text("End Trip").frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent).tint(.red)
+            Button(intent: KeepTripGoingIntent()) { Text("Keep Going") }
+                .buttonStyle(.bordered)
+                .layoutPriority(1)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+    }
+
+    private var usualActions: some View {
         HStack(spacing: 6) {
             Button(intent: SendNowIntent()) {
                 HStack(spacing: 4) {
@@ -82,13 +116,10 @@ struct TrackingLockScreenCard: View {
             .accessibilityLabel(state.sendFeedback?.title ?? "Send Now")
             .accessibilityValue("\(state.queuedCount ?? 0) points waiting")
             if state.isTrip {
-                Button(intent: EndTripIntent()) { Text("End Trip") }
+                Button(intent: AskToEndTripIntent()) { Text("End Trip") }
                     .buttonStyle(.bordered).tint(.red)
             }
         }
-        .font(.caption.weight(.semibold))
-        .controlSize(.small)
-        .disabled(preview)
     }
 }
 

@@ -30,6 +30,7 @@ changes.
 | Siri phrases and modes at launch (`04a6eba`, `3f3984a`), donations (`5e88ddb`) | Phrases without "trip", modes given to Siri at launch, and donations from the drawer, Settings, the tracking toggle and quick actions. |
 | Quick actions follow trips (`d8c17a6`) | `GLTripActions` updates them on every trip start or end, without depending on the App Group. Custom modes now start from a quick action too. |
 | Reduced resource use on iOS 27 | Automatic sends wait at least five minutes while iOS asks apps to ease off. Send Now does not wait. |
+| Confirming End Trip on the Lock Screen | The question replaces the card's contents for ten seconds. A second tap in the same place keeps the trip going. |
 | Privacy manifest and dependency resources | Added the manifest for app and shared preferences. CocoaPods declares the exact manifest/privacy-resource outputs; script sandboxing stays enabled. |
 
 The glass styling, drawer, shared native map, replay renderer and app icon are

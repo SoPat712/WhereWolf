@@ -115,9 +115,45 @@ struct EndTripIntent: AppIntent {
         // A CarPlay reconnect runs the disconnect automation with no trip in progress.
         guard GLManager.shared().tripInProgress() else { return .result() }
         let tripStart = GLManager.shared().currentTripStart()
+        TripEndQuestion.shared.clear()
         GLTripActions.endTripRestoringTracking()
         await TripLiveActivityController.shared.restoreTrackingFromIntent(tripStart: tripStart)
         SharedStateObserver.shared.tripChanged(inProgress: false)
+        #endif
+        return .result()
+    }
+}
+
+// The stop button on the Lock Screen cards and the Dynamic Island, where a stray touch is easy. It swaps the card's
+// buttons for End Trip and Keep Going instead of ending the trip.
+@available(iOS 17.0, *)
+struct AskToEndTripIntent: AppIntent {
+    static var title: LocalizedStringResource = "Ask to End Trip"
+    static var isDiscoverable: Bool { false }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if WHEREWOLF_APP
+        guard GLManager.shared().tripInProgress() else { return .result() }
+        TripEndQuestion.shared.ask()
+        await TripLiveActivityController.shared.showTripEndQuestion()
+        await WhereWolfBackgroundRuntime.shared.showTripEndQuestion()
+        #endif
+        return .result()
+    }
+}
+
+@available(iOS 17.0, *)
+struct KeepTripGoingIntent: AppIntent {
+    static var title: LocalizedStringResource = "Keep Trip Going"
+    static var isDiscoverable: Bool { false }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        #if WHEREWOLF_APP
+        TripEndQuestion.shared.clear()
+        await TripLiveActivityController.shared.showTripEndQuestion()
+        await WhereWolfBackgroundRuntime.shared.showTripEndQuestion()
         #endif
         return .result()
     }
@@ -202,6 +238,10 @@ struct ToggleTripIntent: SetValueIntent, LiveActivityIntent {
 extension StartTripIntent: LiveActivityIntent {}
 @available(iOS 17.0, *)
 extension EndTripIntent: LiveActivityIntent {}
+@available(iOS 17.0, *)
+extension AskToEndTripIntent: LiveActivityIntent {}
+@available(iOS 17.0, *)
+extension KeepTripGoingIntent: LiveActivityIntent {}
 @available(iOS 17.0, *)
 extension SendNowIntent: LiveActivityIntent {}
 

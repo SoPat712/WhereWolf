@@ -1047,6 +1047,10 @@ these rules exist because the obvious alternative failed.
   Send Now. Both activity buttons show waiting counts and brief sending/sent/failed feedback;
   user-send feedback updates immediately, otherwise keep the existing activity cadence.
   Without a separate trip activity, a trip adds mode, distance, live duration and End Trip.
+  End Trip on either activity asks first (`TripEndQuestion`): the card shows "End trip?" for ten seconds with Keep Going
+  where the stop button was, so a double tap keeps the trip. The question lives in memory and in the activity's state
+  with its end time; it is cleared by either answer, the trip ending or the timeout. Shortcuts, widgets and controls end
+  the trip directly.
   Fix, distance and queue growth changes coalesce to 60 seconds; sends, queue drains, trip/status changes and
   reminder deadlines update immediately. Observe queue, send, trip and engine
   events without requiring a scene. End and recover both types; replace the type
