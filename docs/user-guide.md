@@ -112,8 +112,8 @@ You've arrived once the phone joins one of the place's networks there, and left 
 ## Siri, widgets and Apple Watch
 
 - **Siri and Shortcuts** can start and end trips, turn tracking on and off, and send now: "Start a walk in WhereWolf".
-- **Widgets** show today's distance and points or your tracking status; **controls** start and end trips from Control
-  Center.
+- **Widgets** show today's distance and points or your tracking status, and start a trip in your current mode or the one
+  before it; **controls** start and end trips from Control Center.
 - **Live Activities** put the trip, with its route, on the Lock Screen and in the Dynamic Island.
 - **Apple Watch** starts and stops tracking and trips, sends points and changes the preset. It controls the iPhone and
   needs it in range; it doesn't record by itself.

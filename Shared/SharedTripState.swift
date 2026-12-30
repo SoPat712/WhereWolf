@@ -19,6 +19,8 @@ struct SharedTripState: Codable, Equatable {
     // Set while a trip is in progress
     var tripStart: Date?
     var tripMode = TripModeStore.defaultModeID
+    // The mode of the latest trip in another mode, for the widget's second Start button
+    var previousTripMode: String?
     // Meters, as of updatedAt
     var tripDistance: Double = 0
     var queueCount = 0
@@ -36,7 +38,7 @@ struct SharedTripState: Codable, Equatable {
     init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case trackingEnabled, tripStart, tripMode, tripDistance, queueCount, lastSentDate
+        case trackingEnabled, tripStart, tripMode, previousTripMode, tripDistance, queueCount, lastSentDate
         case lastSendError, todayDistance, todayPoints, todayStart, lastFixDate, updatedAt
     }
 
@@ -45,6 +47,7 @@ struct SharedTripState: Codable, Equatable {
         trackingEnabled = try values.decodeIfPresent(Bool.self, forKey: .trackingEnabled) ?? false
         tripStart = try values.decodeIfPresent(Date.self, forKey: .tripStart)
         tripMode = try values.decodeIfPresent(String.self, forKey: .tripMode) ?? TripModeStore.defaultModeID
+        previousTripMode = try values.decodeIfPresent(String.self, forKey: .previousTripMode)
         tripDistance = try values.decodeIfPresent(Double.self, forKey: .tripDistance) ?? 0
         queueCount = try values.decodeIfPresent(Int.self, forKey: .queueCount) ?? 0
         lastSentDate = try values.decodeIfPresent(Date.self, forKey: .lastSentDate)

@@ -275,6 +275,22 @@ final class TodaySharedStateTests: XCTestCase {
                                          "updatedAt", "todayStart", "todayDistance", "todayPoints", "lastFixDate"])
     }
 
+    func testSecondStartButtonOffersTheLatestTripInAnotherMode() throws {
+        func trip(_ mode: String, _ hour: Double) -> TripSummary {
+            let start = Date(timeIntervalSince1970: 1_800_000_000 + hour * 3_600)
+            return TripSummary(mode: mode, start: start, end: start.addingTimeInterval(600), distance: 100, topSpeed: nil, climb: nil)
+        }
+        let trips = [trip("walk", 3), trip("removed-mode", 2), trip("car", 1), trip("run", 0)]
+        XCTAssertEqual(SharedStateObserver.previousMode(than: "walk", trips: trips), "car")
+        XCTAssertEqual(SharedStateObserver.previousMode(than: "car", trips: trips), "walk")
+        let other = try XCTUnwrap(SharedStateObserver.previousMode(than: "walk", trips: []))
+        XCTAssertNotEqual(other, "walk")
+        XCTAssertTrue(TripModeStore.contains(other))
+        var state = SharedTripState()
+        state.previousTripMode = "car"
+        XCTAssertEqual(try JSONDecoder().decode(SharedTripState.self, from: JSONEncoder().encode(state)).previousTripMode, "car")
+    }
+
     func testMidnightEntryResetsTotalsButKeepsTrackingAndLastFix() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "America/New_York")!

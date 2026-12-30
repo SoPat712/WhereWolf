@@ -123,6 +123,7 @@ import WidgetKit
         var state = SharedTripState()
         state.trackingEnabled = manager.trackingEnabled
         state.tripMode = manager.currentTripMode ?? state.tripMode
+        state.previousTripMode = Self.previousMode(than: state.tripMode, trips: TripLog.trips)
         if manager.tripInProgress() {
             state.tripStart = manager.currentTripStart()
             let distance = manager.currentTripDistance()
@@ -155,6 +156,12 @@ import WidgetKit
         })
     }
 
+    // Trips are newest first. Before there is a trip in another mode, the first other mode in the list stands in.
+    static func previousMode(than mode: String, trips: [TripSummary]) -> String? {
+        trips.first { $0.mode != mode && TripModeStore.contains($0.mode) }?.mode
+            ?? TripModeStore.modes.first { $0.id != mode }?.id
+    }
+
     private func save(_ state: SharedTripState) {
         let old = SharedTripState.read()
         state.write()
@@ -163,6 +170,7 @@ import WidgetKit
         let tripOrTrackingChanged = old.trackingEnabled != state.trackingEnabled
             || old.tripStart != state.tripStart
             || old.tripMode != state.tripMode
+            || old.previousTripMode != state.previousTripMode
             || old.lastSendError != state.lastSendError
         let countsChanged = old.queueCount != state.queueCount
             || old.lastSentDate != state.lastSentDate

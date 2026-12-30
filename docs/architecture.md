@@ -54,6 +54,8 @@ these rules exist because the obvious alternative failed.
   `AppShortcutParameters` gives Siri the modes at launch and when they change.
   `IntentDonations` donates trip and tracking changes made with WhereWolf's own controls;
   intents run by the system are not donated again.
+  The status widget starts the selected mode, and a second button starts the mode of the latest trip in another one
+  (`SharedTripState.previousTripMode`), or the first other mode before there are any trips.
   Shortcuts actions succeed without a dialog: Shortcuts shows a result dialog as a banner and finishes the
   action only once it's dismissed, so a CarPlay automation on a locked phone timed out after four minutes.
   Failures throw. Get Tracking Status keeps its dialog. Start Trip, End Trip and Send Now are also

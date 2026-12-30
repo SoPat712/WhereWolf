@@ -208,7 +208,7 @@ struct LastSentText: View {
     }
 }
 
-// Starts a trip in the last trip mode, or ends the trip in progress. Buttons in widgets need iOS 17.
+// Starts a trip in the selected mode or the previous trip's, or ends the trip in progress. Buttons in widgets need iOS 17.
 struct TripButton: View {
     let state: SharedTripState
 
@@ -224,24 +224,44 @@ struct TripButton: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
             } else {
-                // Shows the mode's icon, so it's clear what kind of trip this starts
-                Button(intent: StartTripIntent(mode: TripModeEntity(id: state.tripMode))) {
-                    Label {
-                        Text("Start")
-                    } icon: {
-                        Image(tripMode: state.tripMode)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 22, height: 22)
+                HStack(spacing: 6) {
+                    start(state.tripMode) {
+                        HStack(spacing: 4) {
+                            icon(state.tripMode)
+                            // The smallest widget leaves barely enough room beside the second button.
+                            Text("Start").lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .font(.caption.bold())
+                        .frame(maxWidth: .infinity)
+                        .widgetAccentable()
                     }
-                    .font(.caption.bold())
-                    .frame(maxWidth: .infinity)
-                    .widgetAccentable()
+                    .buttonStyle(.borderedProminent)
+                    if let mode = state.previousTripMode, mode != state.tripMode {
+                        start(mode) {
+                            icon(mode).widgetAccentable()
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
                 .tint(.blue)
             }
         }
+    }
+}
+
+@available(iOS 17.0, *)
+private extension TripButton {
+    // The mode's icon, so it's clear what kind of trip each button starts
+    func icon(_ mode: String) -> some View {
+        Image(tripMode: mode)
+            .resizable()
+            .scaledToFit()
+            .frame(width: 20, height: 20)
+    }
+
+    func start(_ mode: String, @ViewBuilder label: () -> some View) -> some View {
+        Button(intent: StartTripIntent(mode: TripModeEntity(id: mode)), label: label)
+            .accessibilityLabel("Start \(TripActivityFormat.modeName(mode)) trip")
     }
 }
 

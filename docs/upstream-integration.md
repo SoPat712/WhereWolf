@@ -32,6 +32,7 @@ changes.
 | Barometric pressure and floors (`pressure`, `floors_ascended`) | Air pressure is a Sending switch, off by default, with the same property names and OwnTracks `p`. Trip summaries carry floors whenever Motion & Fitness access is on. |
 | Reduced resource use on iOS 27 | Automatic sends wait at least five minutes while iOS asks apps to ease off. Send Now does not wait. |
 | Confirming End Trip on the Lock Screen | The question replaces the card's contents for ten seconds. A second tap in the same place keeps the trip going. |
+| Second Start button on the status widget | It offers the mode of the latest trip in another mode. |
 | Privacy manifest and dependency resources | Added the manifest for app and shared preferences. CocoaPods declares the exact manifest/privacy-resource outputs; script sandboxing stays enabled. |
 
 The glass styling, drawer, shared native map, replay renderer and app icon are
