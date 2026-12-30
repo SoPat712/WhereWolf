@@ -1029,6 +1029,8 @@ these rules exist because the obvious alternative failed.
   reads Retry Now with an orange symbol (`icloud.slash`, or `wifi.slash` while waiting for Wi-Fi) and Details' Upload
   row gives the reason: a sentence above the ruler took a row to say what the symbol does.
   Its monitor runs only while it is on.
+  On iOS 27, automatic interval sends wait at least five minutes while `systemPrefersReducedResourceUsage` is set
+  (`sendsSpacedOut`, with a line under Send Interval). Manual sends and trip flushes keep their timing.
   Optional iOS 18 `CLServiceSession` (Keep Always Access Active) retains already-Always authorization intent;
   invalidate it on Stop, option-off or lost authorization.
 - **Background helpers**: `WhereWolfBackgroundRuntime` controls the ActivityKit

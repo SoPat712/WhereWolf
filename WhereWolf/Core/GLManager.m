@@ -156,6 +156,7 @@ static NSString *const GLRadiusPauseDateDefaultsName = @"GLRadiusPauseDate";
 static NSString *const GLAdaptiveRegionName = @"adaptive-stationary";
 static NSUInteger const GLWifiKnownNetworkLimit = 64;
 static NSTimeInterval const GLReminderCheckInterval = 240;
+static NSTimeInterval const GLReducedResourceSendInterval = 300;
 
 static void GLCountLocationRejection(NSMutableDictionary *counts, NSString *reason) {
     counts[reason] = @([counts[reason] unsignedIntegerValue] + 1);
@@ -2676,12 +2677,22 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     if(self.waitingForWifi) return;
 
     NSDate *lastAttempt = self.lastSendAttempt ?: self.lastSentDate;
-    BOOL timeElapsed = !lastAttempt || -lastAttempt.timeIntervalSinceNow >= self.sendingInterval.doubleValue;
+    NSTimeInterval interval = self.sendsSpacedOut ? GLReducedResourceSendInterval : self.sendingInterval.doubleValue;
+    BOOL timeElapsed = !lastAttempt || -lastAttempt.timeIntervalSinceNow >= interval;
 
     if(timeElapsed || self.batchInProgress) {
         NSLog(@"Sending a batch now");
         [self sendNextBatch];
     }
+}
+
+// iOS 27 can ask apps to use less. Automatic sends then wait at least five minutes; recording, Send Now and a
+// backlog already being sent go on as usual.
+- (BOOL)sendsSpacedOut {
+    NSTimeInterval interval = self.sendingInterval.doubleValue;
+    if(interval < 0 || interval >= GLReducedResourceSendInterval) return NO;
+    if(@available(iOS 27.0, *)) return UIApplication.sharedApplication.systemPrefersReducedResourceUsage;
+    return NO;
 }
 
 - (void)sendQueueIfNotInProgress {

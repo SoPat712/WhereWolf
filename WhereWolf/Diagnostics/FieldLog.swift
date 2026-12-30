@@ -81,6 +81,12 @@ enum MemoryUse {
         center.addObserver(forName: Notification.Name.NSProcessInfoPowerStateDidChange, object: nil, queue: nil) { _ in
             event("lowPower", ["on": ProcessInfo.processInfo.isLowPowerModeEnabled])
         }
+        if #available(iOS 27.0, *) {
+            center.addObserver(forName: UIApplication.systemPrefersReducedResourceUsageDidChangeNotification,
+                               object: nil, queue: .main) { _ in
+                event("reducedResources", ["on": UIApplication.shared.systemPrefersReducedResourceUsage])
+            }
+        }
         monitor.install()
         monitor.setActive(state == .active)
         let timer = DispatchSource.makeTimerSource(queue: queue)

@@ -95,6 +95,10 @@ These controls, in Tracking & Accuracy, configure [Core Location](https://develo
 * `Locations per Batch` limits records in each GeoJSON request. Smaller batches
   produce smaller requests; larger batches clear a backlog with fewer requests.
   It does not change the send interval.
+* `Send Interval` sets how often waiting points are sent. While iOS 27 asks apps to use fewer resources, automatic
+  sends wait at least 5 minutes, and Sending says so. Send Now does not wait.
+* `Include Air Pressure`, in Sending, adds the barometer's pressure and the altitude iOS works out from it to each new
+  point. It is off by default and needs Motion & Fitness access. Points iOS delivers late have none.
 * `Min Distance Between Points` discards fixes closer than the selected distance
   to the last accepted point.
 * `Min Time Between Points` discards fixes received too soon after the last

@@ -29,6 +29,7 @@ changes.
 | Ask to End Trip When Stopped (`5f5555a`, `f82a55f`, `5b227af`) | A Trip Settings switch with the same stop rule. It uses Motion & Fitness only when already allowed, and the trip summary, Health workout and route end at the stop. |
 | Siri phrases and modes at launch (`04a6eba`, `3f3984a`), donations (`5e88ddb`) | Phrases without "trip", modes given to Siri at launch, and donations from the drawer, Settings, the tracking toggle and quick actions. |
 | Quick actions follow trips (`d8c17a6`) | `GLTripActions` updates them on every trip start or end, without depending on the App Group. Custom modes now start from a quick action too. |
+| Reduced resource use on iOS 27 | Automatic sends wait at least five minutes while iOS asks apps to ease off. Send Now does not wait. |
 | Privacy manifest and dependency resources | Added the manifest for app and shared preferences. CocoaPods declares the exact manifest/privacy-resource outputs; script sandboxing stays enabled. |
 
 The glass styling, drawer, shared native map, replay renderer and app icon are

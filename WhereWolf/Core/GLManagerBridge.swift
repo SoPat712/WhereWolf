@@ -993,6 +993,11 @@ final class GLManagerBridge {
         }
     }
 
+    var sendsSpacedOut: Bool {
+        _ = tick
+        return GLManager.shared().sendsSpacedOut
+    }
+
     var sendIntervalValue: Double {
         get {
             _ = tick

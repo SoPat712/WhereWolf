@@ -404,6 +404,12 @@ struct SendingSettingsView: View {
 
             Section {
                 SliderRow(title: "Send Interval", value: $bridge.sendIntervalValue, range: 0...3600, offBelow: 1, unit: "seconds", format: SettingFormat.seconds)
+                if bridge.sendsSpacedOut {
+                    Text("iOS asked apps to ease off, so WhereWolf sends every 5 minutes for now.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("wherewolf.sending.spaced")
+                }
                 SliderRow(title: "Locations per Batch", value: $bridge.batchValue, range: 1...1000, format: SettingFormat.count)
                 Toggle("Send Only on Wi-Fi", isOn: $bridge.sendOnlyOnWifi)
                 Toggle("Background Uploads", isOn: advancedBoolBinding(bridge, key: "background_uploads"))

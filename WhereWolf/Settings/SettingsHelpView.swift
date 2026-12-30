@@ -652,6 +652,7 @@ enum SettingsHelpTopic: String {
                       pros: ["Shorter keeps your server current"],
                       cons: ["Shorter means more requests and radio use"],
                       notes: ["Checked as fixes arrive, not an exact timer",
+                              "At least 5 minutes while iOS asks apps to ease off (iOS 27)",
                               "Off sends only manually"],
                       source: .implementation),
                 .init("Locations per Batch", "The most records in one GeoJSON request.",

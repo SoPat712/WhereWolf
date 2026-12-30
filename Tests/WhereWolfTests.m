@@ -2289,6 +2289,43 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertTrue(self.manager.reminderEligible);
     XCTAssertNotNil([self.manager valueForKey:@"lastScheduledNotificationDate"]);
 }
+- (void)testAutomaticSendsSpaceOutWhileIOSAsksAppsToEaseOff {
+    if(@available(iOS 27.0, *)) {
+        Method eased = class_getInstanceMethod(UIApplication.class, @selector(systemPrefersReducedResourceUsage));
+        __block BOOL reduced = YES;
+        IMP spy = imp_implementationWithBlock(^BOOL(id receiver) { return reduced; });
+        IMP original = method_setImplementation(eased, spy);
+        @try {
+            __block NSUInteger requests = 0;
+            requestHandler = ^(WhereWolfTestProtocol *request) { requests++; [request respond:@"{\"result\":\"ok\"}" status:200]; };
+            [self.manager saveNewAPIEndpoint:@"https://wherewolf.test/" andAccessToken:nil];
+            self.manager.sendingInterval = @60;
+            XCTAssertTrue(self.manager.sendsSpacedOut);
+            [self queue:@{@"type": @"Feature"} key:@"a"];
+            [self.manager setValue:[NSDate dateWithTimeIntervalSinceNow:-120] forKey:@"lastSendAttempt"];
+            [self.manager sendQueueIfTimeElapsed];
+            XCTAssertFalse(self.manager.sendInProgress);
+            [self.manager setValue:[NSDate dateWithTimeIntervalSinceNow:-301] forKey:@"lastSendAttempt"];
+            [self.manager sendQueueIfTimeElapsed];
+            [self waitForSend];
+            XCTAssertEqual(requests, 1);
+            [self queue:@{@"type": @"Feature"} key:@"b"];
+            [self.manager sendQueueNow];
+            [self waitForSend];
+            XCTAssertEqual(requests, 2);
+            self.manager.sendingInterval = @900;
+            XCTAssertFalse(self.manager.sendsSpacedOut);
+            self.manager.sendingInterval = @-1;
+            XCTAssertFalse(self.manager.sendsSpacedOut);
+            reduced = NO;
+            self.manager.sendingInterval = @60;
+            XCTAssertFalse(self.manager.sendsSpacedOut);
+        } @finally {
+            method_setImplementation(eased, original);
+            imp_removeBlock(spy);
+        }
+    }
+}
 - (void)testReminderCancellationClearsRateLimitAndNotificationsOffCancels {
     [self.manager setValue:NSDate.date forKey:@"lastScheduledNotificationDate"];
     [self.manager cancelLocalNotification];

@@ -191,6 +191,7 @@ dispatch_queue_t GLNotificationQueue(void);
 @property (nonatomic, readonly) BOOL pendingUploads;
 @property (nonatomic, readonly) BOOL uploadsBlocked;
 @property (nonatomic, readonly) BOOL waitingForWifi;
+@property (nonatomic, readonly) BOOL sendsSpacedOut;
 @property (nonatomic, readonly) NSDate *uploadRetryDate;
 @property (nonatomic, readonly) NSString *uploadFailureReason;
 @property (nonatomic, readonly) NSUInteger uploadBatchesCompleted;
