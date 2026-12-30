@@ -183,7 +183,7 @@ private enum TrackingActivityHandle {
 #endif
     }
 
-    var silentAudioEnabled: Bool {
+    @objc var silentAudioEnabled: Bool {
         get { Self.silentAudioAvailable && UserDefaults.standard.bool(forKey: Key.silentAudio) }
         set {
             UserDefaults.standard.set(newValue, forKey: Key.silentAudio)

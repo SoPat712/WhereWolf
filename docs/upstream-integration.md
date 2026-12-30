@@ -2,12 +2,14 @@
 
 Integrated functional updates from upstream `main` through
 [`247eaa25e0aa12b7ae8af59a4f719d93ea2abde3`](https://github.com/aaronpk/Overland-iOS/commit/247eaa25e0aa12b7ae8af59a4f719d93ea2abde3)
-(October 28, 2026), and selected changes through `0200b6a` (November 1, 2026).
+(October 28, 2026), and selected changes through `230fe5e` (November 28, 2026).
 The comparison starts at `d9125c5`, the common ancestor. After `247eaa2`, the
 fork skips upstream's auto-stop, accuracy, slider, full-screen map, compass
 position, today's-path and documentation changes: it already has radius pause,
 Max Saved-Point Error with `max_accuracy`, slider settings and a full-screen map
-with replay, and it adds its own compass instead. This is an adaptation into the fork's
+with replay, and it adds its own compass instead. Later it also skips upstream's settings redesign, including
+automatic profiles for server settings, and its plain reminder timer: silent audio keeps this app running after
+location updates have stopped, so the reminder looks at why updates are quiet instead. This is an adaptation into the fork's
 existing working tree; it does not create an upstream merge commit or publish
 changes.
 

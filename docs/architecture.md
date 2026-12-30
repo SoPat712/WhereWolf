@@ -950,6 +950,11 @@ these rules exist because the obvious alternative failed.
   the iPhone without a watch app. A background launch restores tracking through
   `restoreTrackingState`; the action then calls `refreshLocation`. It must not override
   Stop or a pause. iOS generally does not relaunch force-quit apps.
+  Each location moves the reminder's deadline on by ten minutes. A repeating four-minute check moves it on as well while
+  updates are quiet for a known reason: Motion & Fitness says the phone is still, or the requested accuracy is 100 m or
+  coarser. Silent Audio keeps the app running after location updates have stopped, so coarse accuracy is no excuse while
+  it is on. A check that comes late means iOS suspended the app, which is what the reminder is for. Adaptive Tracking's
+  confirmed stop turns the reminder off until its exit region reports leaving.
 - **Trip end prompt**: `TripEndPrompt` (Ask to End Trip When Stopped, default off, remote
   `trip.ask_to_end_when_stopped`) sends one notification per stop: 75 m for 5 minutes with
   motion reporting stationary at least once and no driving or cycling, or 10 minutes without

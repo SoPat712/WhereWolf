@@ -80,6 +80,9 @@ const NSTimeInterval GLWifiPlaceHeartbeatInterval = 300;
 @property NSUInteger reminderRevision;
 @property NSUInteger notificationPermissionRevision;
 @property BOOL reminderCancellationSent;
+@property (strong, nonatomic) NSTimer *reminderTimer;
+@property (strong, nonatomic) NSDate *reminderCheckDate;
+@property BOOL adaptiveRegionActive;
 
 @property (strong, nonatomic) NSMutableArray<NSDictionary *> *sendResultsLog;
 @property (nonatomic, assign) UIBackgroundTaskIdentifier sendBackgroundTask;
@@ -152,6 +155,7 @@ static NSString *const GLAdvancedTrackingDefaultsName = @"GLAdvancedTrackingOpti
 static NSString *const GLRadiusPauseDateDefaultsName = @"GLRadiusPauseDate";
 static NSString *const GLAdaptiveRegionName = @"adaptive-stationary";
 static NSUInteger const GLWifiKnownNetworkLimit = 64;
+static NSTimeInterval const GLReminderCheckInterval = 240;
 
 static void GLCountLocationRejection(NSMutableDictionary *counts, NSString *reason) {
     counts[reason] = @([counts[reason] unsignedIntegerValue] + 1);
@@ -637,13 +641,14 @@ static NSDictionary<NSString *, NSNumber *> *GLAdvancedDefaults(void) {
     for(CLRegion *region in self.locationManager.monitoredRegions) {
         if([region.identifier isEqual:GLAdaptiveRegionName]) [self.locationManager stopMonitoringForRegion:region];
     }
+    self.adaptiveRegionActive = NO;
 }
 
 - (void)updateAdaptiveRegion {
     [self removeAdaptiveRegion];
     if(!self.trackingEnabled || !self.adaptiveEnabled || !self.adaptivePolicy.stationary
        || self.locationManager.authorizationStatus != kCLAuthorizationStatusAuthorizedAlways
-       || ![CLLocationManager isMonitoringAvailableForClass:CLCircularRegion.class] || !self.adaptivePolicy.anchor) return;
+       || ![self.locationManager.class isMonitoringAvailableForClass:CLCircularRegion.class] || !self.adaptivePolicy.anchor) return;
     CLLocationDistance radius = [self.advancedTrackingOptions[@"adaptive_resume_radius"] doubleValue];
     radius = MIN(radius, MAX(25, self.locationManager.maximumRegionMonitoringDistance));
     CLCircularRegion *region = [[CLCircularRegion alloc] initWithCenter:self.adaptivePolicy.anchor.coordinate
@@ -651,6 +656,7 @@ static NSDictionary<NSString *, NSNumber *> *GLAdvancedDefaults(void) {
     region.notifyOnEntry = NO;
     region.notifyOnExit = YES;
     [self.locationManager startMonitoringForRegion:region];
+    self.adaptiveRegionActive = YES;
 }
 
 - (void)requestTrackingReconfiguration {
@@ -2686,9 +2692,40 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 
 - (BOOL)reminderEligible {
     if(!self.trackingEnabled || !self.notificationsEnabled || self.engineStationary || self.didPauseByRadius) return NO;
+    // An Adaptive stop is a pause too: fixes go quiet, and leaving its region starts them again even if iOS ended the app.
+    if(self.adaptiveRegionActive && self.adaptiveEnabled && self.adaptivePolicy.stationary) return NO;
     if(self.tripInProgress) return YES;
     return (self.trackingMode == kGLTrackingModeStandard || self.trackingMode == kGLTrackingModeStandardAndSignificant)
         && !self.stopsAutomaticallyActive;
+}
+
+// Fixes can stop for longer than the reminder waits while tracking works: the phone is still, or it was asked for
+// fixes too coarse to come often. Running at all then shows that updates go on, unless silent audio keeps the app awake.
+- (BOOL)quietUpdatesExpected {
+    if([self deviceIsStationaryAtDate:NSDate.date]) return YES;
+    CLLocationAccuracy accuracy = self.tripInProgress ? self.desiredAccuracyDuringTrip : self.desiredAccuracy;
+    return (accuracy >= kCLLocationAccuracyHundredMeters
+            || self.locationManager.accuracyAuthorization == CLAccuracyAuthorizationReducedAccuracy)
+        && !WhereWolfBackgroundRuntime.shared.silentAudioEnabled;
+}
+
+- (void)startReminderTimer {
+    if(self.reminderTimer) return;
+    self.reminderCheckDate = NSDate.date;
+    __weak typeof(self) weakSelf = self;
+    self.reminderTimer = [NSTimer scheduledTimerWithTimeInterval:GLReminderCheckInterval repeats:YES block:^(NSTimer *timer) {
+        [weakSelf checkReminder];
+    }];
+    self.reminderTimer.tolerance = 30;
+}
+
+- (void)checkReminder {
+    // A late check means iOS suspended the app in between, which is what the reminder is for.
+    BOOL late = -self.reminderCheckDate.timeIntervalSinceNow > GLReminderCheckInterval * 2;
+    self.reminderCheckDate = NSDate.date;
+    CLAuthorizationStatus authorization = self.locationManager.authorizationStatus;
+    if(late || (authorization != kCLAuthorizationStatusAuthorizedAlways && authorization != kCLAuthorizationStatusAuthorizedWhenInUse)) return;
+    if(self.quietUpdatesExpected) [self scheduleLocalNotification];
 }
 
 - (UNMutableNotificationContent *)reminderContent {
@@ -2713,6 +2750,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         [self cancelLocalNotification];
         return;
     }
+    [self startReminderTimer];
     NSDate *lastScheduled = self.lastScheduledNotificationDate;
     if(lastScheduled && -lastScheduled.timeIntervalSinceNow < 60) return;
     NSUInteger revision = ++self.reminderRevision;
@@ -2734,6 +2772,8 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
 }
 
 - (void)cancelLocalNotification {
+    [self.reminderTimer invalidate];
+    self.reminderTimer = nil;
     self.lastScheduledNotificationDate = nil;
     if(self.reminderCancellationSent) return;
     self.reminderCancellationSent = YES;
@@ -4309,6 +4349,7 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
         if(self.trackingEnabled && self.adaptiveEnabled && !self.didPauseByRadius) {
             [self.adaptivePolicy movementDetected];
             [self requestTrackingReconfiguration];
+            [self scheduleLocalNotification];
             [[NSNotificationCenter defaultCenter] postNotificationName:GLSettingsChangedNotification object:self];
         }
         return;
@@ -4321,6 +4362,13 @@ static NSDictionary *GLUsageProfileSettings(NSInteger profile) {
     [self notify:@"Starting updates from exiting the geofence" withTitle:@"Resumed"];
     [self.locationManager stopMonitoringForRegion:region];
     [self enableTracking];
+}
+
+// Without its region an Adaptive stop has nothing to end it but fixes, so the reminder watches them again.
+- (void)locationManager:(CLLocationManager *)manager monitoringDidFailForRegion:(CLRegion *)region withError:(NSError *)error {
+    if(![region.identifier isEqual:GLAdaptiveRegionName]) return;
+    self.adaptiveRegionActive = NO;
+    [self scheduleLocalNotification];
 }
 
 - (void)locationManagerDidResumeLocationUpdates:(CLLocationManager *)manager {

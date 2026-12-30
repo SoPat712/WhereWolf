@@ -354,8 +354,11 @@ open WhereWolf in the Dynamic Island; Blank stays empty. Tapping the activity
 opens Tracker. Rescheduling or canceling the reminder updates the
 activity's deadline. The existing notification remains enabled by its own setting.
 This is a missed-update warning, not proof that the app was killed or the server
-is offline. The reminder's current suppression rules still apply, including
-suppression when stationary stopping is configured.
+is offline. The reminder is off when stationary stopping is configured and while
+Adaptive Tracking holds a confirmed stop. While updates are quiet for a known reason
+and WhereWolf is still running, it moves the deadline on every four minutes: Motion &
+Fitness says the phone is still, or the requested accuracy is 100 m or coarser and
+Silent Audio is off.
 
 The notification also offers **Resume Tracking**, on the iPhone and when iOS
 forwards it to an Apple Watch. The action runs on the iPhone in the background,

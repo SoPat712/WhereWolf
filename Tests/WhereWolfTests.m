@@ -121,6 +121,7 @@
 - (void)startUpdatingLocation { self.startCount++; }
 - (void)stopUpdatingLocation { self.stopCount++; }
 + (BOOL)significantLocationChangeMonitoringAvailable { return YES; }
++ (BOOL)isMonitoringAvailableForClass:(Class)regionClass { return YES; }
 - (void)startMonitoringSignificantLocationChanges { self.significantStartCount++; }
 - (void)stopMonitoringSignificantLocationChanges { self.significantStopCount++; }
 - (void)startMonitoringVisits {}
@@ -2216,6 +2217,77 @@ static int denyCommit(void *context, int action, const char *first, const char *
     XCTAssertTrue(self.manager.reminderEligible);
     [self.manager setValue:@YES forKey:@"didPauseByRadius"];
     XCTAssertFalse(self.manager.reminderEligible);
+}
+- (void)remindAfterStandardTracking:(TestLocationManager *)location {
+    [self.manager setValue:location forKey:@"locationManager"];
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:GLNotificationsEnabledDefaultsName];
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"WhereWolfSilentAudioEnabled"];
+    [NSUserDefaults.standardUserDefaults setInteger:kGLTrackingModeStandard forKey:GLSignificantLocationModeDefaultsName];
+    [self.manager setValue:@YES forKey:@"trackingEnabled"];
+    self.manager.desiredAccuracy = kCLLocationAccuracyBest;
+}
+- (BOOL)reminderPushedBackByCheckAfter:(NSTimeInterval)seconds {
+    NSDate *scheduled = [NSDate dateWithTimeIntervalSinceNow:-120];
+    [self.manager setValue:scheduled forKey:@"lastScheduledNotificationDate"];
+    [self.manager setValue:[NSDate dateWithTimeIntervalSinceNow:-seconds] forKey:@"reminderCheckDate"];
+    [self.manager checkReminder];
+    return ![[self.manager valueForKey:@"lastScheduledNotificationDate"] isEqual:scheduled];
+}
+- (void)testReminderWaitsWhileQuietUpdatesAreExpected {
+    TestLocationManager *location = [TestLocationManager new];
+    [self remindAfterStandardTracking:location];
+    XCTAssertFalse([self reminderPushedBackByCheckAfter:240]);  // Moving or unknown, asked for the best accuracy.
+    self.manager.desiredAccuracy = kCLLocationAccuracyKilometer;
+    XCTAssertTrue([self reminderPushedBackByCheckAfter:240]);
+    XCTAssertFalse([self reminderPushedBackByCheckAfter:900]);  // Suspended in between.
+    location.authorizationOverride = @(kCLAuthorizationStatusDenied);
+    XCTAssertFalse([self reminderPushedBackByCheckAfter:240]);
+    location.authorizationOverride = nil;
+    // Silent audio keeps the app running even when location updates have stopped.
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"WhereWolfSilentAudioEnabled"];
+    XCTAssertFalse([self reminderPushedBackByCheckAfter:240]);
+    [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"WhereWolfSilentAudioEnabled"];
+    [self.manager cancelLocalNotification];
+    XCTAssertNil([self.manager valueForKey:@"reminderTimer"]);
+}
+- (void)testReminderWaitsWhileMotionSaysThePhoneIsStill {
+    self.manager = [TestMotionManager new];
+    [self remindAfterStandardTracking:[TestLocationManager new]];
+    TestMotionActivity *walking = [TestMotionActivity new];
+    walking.date = [NSDate dateWithTimeIntervalSinceNow:-60];
+    [self.manager rememberMotion:walking];
+    XCTAssertFalse([self reminderPushedBackByCheckAfter:240]);
+    TestStationaryActivity *still = [TestStationaryActivity new];
+    still.date = [NSDate dateWithTimeIntervalSinceNow:-30];
+    [self.manager rememberMotion:still];
+    XCTAssertTrue([self reminderPushedBackByCheckAfter:240]);
+}
+- (void)testAdaptiveStopHoldsTheReminderUntilThePhoneLeaves {
+    TestLocationManager *location = [TestLocationManager new];
+    [self remindAfterStandardTracking:location];
+    [self.manager setAdvancedTrackingOption:@YES forKey:@"adaptive"];
+    [self.manager setAdvancedTrackingOption:@NO forKey:@"adaptive_require_motion"];
+    XCTAssertTrue(self.manager.reminderEligible);
+    NSTimeInterval now = NSDate.date.timeIntervalSince1970;
+    NSTimeInterval dwell = [self.manager.advancedTrackingOptions[@"adaptive_dwell"] doubleValue];
+    // The policy ignores readings older than 20 seconds, so it sees the earlier part of the stop as it happened.
+    GLAdaptivePolicy *policy = [self.manager valueForKey:@"adaptivePolicy"];
+    CLLocation *(^still)(NSTimeInterval) = ^(NSTimeInterval time) {
+        return [[CLLocation alloc] initWithCoordinate:CLLocationCoordinate2DMake(45.5, -122.67) altitude:0 horizontalAccuracy:5
+                                     verticalAccuracy:-1 timestamp:[NSDate dateWithTimeIntervalSince1970:time]];
+    };
+    for(NSNumber *time in @[@(now - dwell - 60), @(now - dwell / 2)]) {
+        CLLocation *fix = still(time.doubleValue);
+        [policy observeLocation:fix motion:GLMovementStationary now:fix.timestamp dwell:dwell radius:30 maxAccuracy:25 requireMotion:NO];
+    }
+    [self.manager processLocations:@[still(now - 1)]];
+    XCTAssertTrue(policy.stationary);
+    XCTAssertEqual(location.monitoredRegions.count, 1);
+    XCTAssertFalse(self.manager.reminderEligible);
+    XCTAssertNil([self.manager valueForKey:@"lastScheduledNotificationDate"]);
+    [self.manager locationManager:location didExitRegion:location.monitoredRegions.anyObject];
+    XCTAssertTrue(self.manager.reminderEligible);
+    XCTAssertNotNil([self.manager valueForKey:@"lastScheduledNotificationDate"]);
 }
 - (void)testReminderCancellationClearsRateLimitAndNotificationsOffCancels {
     [self.manager setValue:NSDate.date forKey:@"lastScheduledNotificationDate"];
